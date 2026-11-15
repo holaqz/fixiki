@@ -1,0 +1,17 @@
+{
+    "name": "BNGCore",
+    "rootNamespace": "BNG",
+    "references": [
+        "Unity.InputSystem",
+        "BNGHandPoseID"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
