@@ -56,7 +56,11 @@ namespace BNG {
         public static VRUISystem Instance {
             get {
                 if (_instance == null) {
+#if UNITY_2023_1_OR_NEWER
+                    _instance = GameObject.FindFirstObjectByType<VRUISystem>();
+#else
                     _instance = GameObject.FindObjectOfType<VRUISystem>();
+#endif
 
                     if (_instance == null) {
                         // Check for existing event system
@@ -116,7 +120,9 @@ namespace BNG {
                 // We can reduce the fov and disable the camera component for performance
                 var go = new GameObject("CameraCaster");
                 cameraCaster = go.AddComponent<Camera>();
-                cameraCaster.stereoTargetEye = StereoTargetEyeMask.None;
+                if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null) {
+                    cameraCaster.stereoTargetEye = StereoTargetEyeMask.None;
+                }
                 cameraCaster.fieldOfView = 5f;
                 cameraCaster.nearClipPlane = 0.01f;
                 cameraCaster.clearFlags = CameraClearFlags.Nothing;
@@ -295,7 +301,11 @@ namespace BNG {
         }
 
         public virtual void AssignCameraToAllCanvases(Camera cam) {
+#if UNITY_2023_1_OR_NEWER
+            Canvas[] allCanvas = FindObjectsByType<Canvas>(FindObjectsSortMode.None);
+#else
             Canvas[] allCanvas = FindObjectsOfType<Canvas>();
+#endif
             for (int x = 0; x < allCanvas.Length; x++) {
                 AddCanvasToCamera(allCanvas[x], cam);
             }

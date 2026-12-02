@@ -29,6 +29,7 @@ namespace MicroRepair
         private AudioClip _solderClip;
         private AudioClip _clickClip;
         private AudioClip _successClip;
+        private AudioClip _shockClip;
 
         private void Awake()
         {
@@ -50,18 +51,25 @@ namespace MicroRepair
             _solderClip = CreateCrackleClip("SolderCrackle", 0.6f);
             _clickClip = CreateToneClip("Click", 800f, 0.06f);
             _successClip = CreateSuccessChime("SuccessChime");
+            _shockClip = CreateElectricZapClip("ElectricShockZap", 0.28f);
         }
 
         public void PlayClick()
         {
             if (_oneShotSource != null && _clickClip != null)
-                _oneShotSource.PlayOneShot(_clickClip, 0.6f);
+                _oneShotSource.PlayOneShot(_clickClip, 0.3f);
         }
 
         public void PlaySuccess()
         {
             if (_oneShotSource != null && _successClip != null)
-                _oneShotSource.PlayOneShot(_successClip, 0.8f);
+                _oneShotSource.PlayOneShot(_successClip, 0.4f);
+        }
+
+        public void PlayElectricShock()
+        {
+            if (_oneShotSource != null && _shockClip != null)
+                _oneShotSource.PlayOneShot(_shockClip, 0.35f);
         }
 
         public void SetLoopingSound(bool active, bool isVacuum)
@@ -76,12 +84,12 @@ namespace MicroRepair
             }
 
             AudioClip targetClip = isVacuum ? _vacuumClip : _solderClip;
-            float targetVolume = isVacuum ? 0.35f : 0.45f;
+            float targetVolume = isVacuum ? 0.175f : 0.225f;
 
+            _loopSource.volume = targetVolume;
             if (_loopSource.clip != targetClip || !_loopSource.isPlaying)
             {
                 _loopSource.clip = targetClip;
-                _loopSource.volume = targetVolume;
                 _loopSource.Play();
             }
         }
@@ -168,6 +176,28 @@ namespace MicroRepair
                 float env = Mathf.Max(0f, 1f - (noteT / noteDuration));
 
                 samples[i] = Mathf.Sin(2 * Mathf.PI * freq * t) * env * 0.25f;
+            }
+
+            AudioClip clip = AudioClip.Create(name, samplesCount, 1, sampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private AudioClip CreateElectricZapClip(string name, float duration)
+        {
+            int sampleRate = 44100;
+            int samplesCount = (int)(sampleRate * duration);
+            float[] samples = new float[samplesCount];
+
+            for (int i = 0; i < samplesCount; i++)
+            {
+                float t = (float)i / sampleRate;
+                float env = Mathf.Pow(1f - ((float)i / samplesCount), 1.3f);
+                // Crisp 60Hz/180Hz AC arc buzz layered with short high-voltage crackle bursts
+                float buzz = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 110f * t)) * 0.35f
+                    + Mathf.Sin(2f * Mathf.PI * 240f * t) * 0.2f;
+                float crackle = (Random.value * 2f - 1f) * (Random.value < 0.22f ? 0.65f : 0.15f);
+                samples[i] = Mathf.Clamp(buzz + crackle, -1f, 1f) * env * 0.45f;
             }
 
             AudioClip clip = AudioClip.Create(name, samplesCount, 1, sampleRate, false);

@@ -5,7 +5,6 @@ using MicroRepair;
 
 namespace MicroRepair.Editor
 {
-    [InitializeOnLoad]
     public static class ColorizeAndAddCapacitors
     {
         private const string ScenePath = "Assets/Scenes/SampleScene.unity";
@@ -13,11 +12,6 @@ namespace MicroRepair.Editor
         private const string GoldMatPath = "Assets/Materials/Mat_Cap_Audio_Gold.mat";
         private const string RedMatPath = "Assets/Materials/Mat_Cap_Solid_Red.mat";
         private const string BlueMatPath = "Assets/Materials/Mat_Cap_Solid_Blue.mat";
-
-        static ColorizeAndAddCapacitors()
-        {
-            EditorApplication.delayCall += Run;
-        }
 
         [MenuItem("Tools/MicroRepair/Окрасить и добавить конденсаторы", false, 40)]
         public static void Run()

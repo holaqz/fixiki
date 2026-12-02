@@ -199,7 +199,11 @@ namespace BNG {
             }
             else {
                 // Fall back to all grabbers
+#if UNITY_2023_1_OR_NEWER
+                grabs = FindObjectsByType<Grabber>(FindObjectsSortMode.None);
+#else
                 grabs = FindObjectsOfType<Grabber>();
+#endif
             }
 
             // Check grabber assignment

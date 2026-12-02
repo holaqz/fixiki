@@ -1,0 +1,201 @@
+using BNG;
+using UnityEngine;
+
+namespace MicroRepair.VR
+{
+    /// <summary>
+    /// Reusable VR SnapZone repair task (used for GPU 8-pin power cable and RAM module seating).
+    /// </summary>
+    public class VRSnapRepairTask : MonoBehaviour
+    {
+        [Header("Task Config")]
+        [SerializeField] private string taskTitle = "Деталь";
+        [SerializeField] private SnapZone snapZone;
+        [SerializeField] private Grabbable targetPart;
+        [SerializeField] private GameObject ghostHologram;
+        [SerializeField] private bool requiresPowerOff = false;
+        [SerializeField] private bool shockOnGrabWhileLive = false;
+
+        public bool IsCompleted { get; private set; }
+        public string TaskTitle => taskTitle;
+        public SnapZone SnapZone => snapZone;
+        public Grabbable TargetPart => targetPart;
+
+        private PCRepairGameManager _mgr;
+        private bool _wasReadyToSnap;
+        private Renderer _ghostRenderer;
+        private Color _baseGhostEmission;
+        private bool _hasGhostEmission;
+
+        private bool IsPowerSafe => !requiresPowerOff || _mgr == null || _mgr.IsPowerCut;
+
+        private void OnEnable()
+        {
+            if (snapZone != null)
+            {
+                snapZone.OnSnapEvent.AddListener(HandleSnapped);
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (snapZone != null)
+            {
+                snapZone.OnSnapEvent.RemoveListener(HandleSnapped);
+            }
+            if (_mgr != null)
+            {
+                _mgr.OnStateChanged -= RefreshPowerAndGhostState;
+            }
+        }
+
+        private void Start()
+        {
+            _mgr = PCRepairGameManager.Instance;
+            if (_mgr != null)
+            {
+                _mgr.OnStateChanged -= RefreshPowerAndGhostState;
+                _mgr.OnStateChanged += RefreshPowerAndGhostState;
+            }
+
+            if (ghostHologram != null)
+            {
+                _ghostRenderer = ghostHologram.GetComponent<Renderer>();
+                if (_ghostRenderer != null && _ghostRenderer.material != null && _ghostRenderer.material.HasProperty("_EmissionColor"))
+                {
+                    _baseGhostEmission = _ghostRenderer.material.GetColor("_EmissionColor");
+                    _hasGhostEmission = true;
+                }
+            }
+
+            RefreshPowerAndGhostState();
+        }
+
+        private void Update()
+        {
+            if (IsCompleted) return;
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+
+            if (!IsPowerSafe && _mgr != null)
+            {
+                if (targetPart != null && targetPart.BeingHeld
+                    && (shockOnGrabWhileLive || PCRepairGameManager.IsGrabbableInSnapZone(snapZone, targetPart)))
+                {
+                    Vector3 shockPos = snapZone != null ? snapZone.transform.position : targetPart.transform.position;
+                    _mgr.BlockIfLivePower(targetPart, shockPos);
+                }
+                return;
+            }
+
+            bool readyToSnap = targetPart != null && targetPart.BeingHeld && snapZone != null && snapZone.ClosestGrabbable == targetPart;
+            if (readyToSnap != _wasReadyToSnap)
+            {
+                _wasReadyToSnap = readyToSnap;
+                if (_ghostRenderer != null && _ghostRenderer.material != null && _hasGhostEmission)
+                {
+                    _ghostRenderer.material.SetColor(
+                        "_EmissionColor",
+                        readyToSnap ? (_baseGhostEmission * 2.4f + new Color(0.15f, 0.35f, 0.1f)) : _baseGhostEmission);
+                }
+
+                if (readyToSnap)
+                {
+                    VRHaptics.Pulse(VRHaptics.GetHoldingHand(targetPart), 0.35f, 0.25f, 0.05f);
+                }
+            }
+        }
+
+        public void Configure(string title, SnapZone zone, Grabbable part, GameObject ghost, bool powerOffRequired, bool shockOnGrab = false)
+        {
+            taskTitle = title;
+            snapZone = zone;
+            targetPart = part;
+            ghostHologram = ghost;
+            requiresPowerOff = powerOffRequired;
+            shockOnGrabWhileLive = shockOnGrab;
+        }
+
+        /// <summary>
+        /// Completes the snap task cleanly (usable by automated verification).
+        /// </summary>
+        public bool ForceSnapForTest()
+        {
+            if (IsCompleted) return true;
+            if (snapZone == null || targetPart == null) return false;
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+
+            if (!IsPowerSafe && _mgr != null)
+            {
+                _mgr.BlockIfLivePower(targetPart, snapZone.transform.position);
+                return false;
+            }
+
+            snapZone.enabled = true;
+            snapZone.GrabGrabbable(targetPart);
+            return IsCompleted;
+        }
+
+        private void RefreshPowerAndGhostState()
+        {
+            bool powerSafe = IsPowerSafe;
+
+            if (snapZone != null)
+            {
+                snapZone.enabled = !IsCompleted && powerSafe;
+            }
+
+            if (ghostHologram != null)
+            {
+                ghostHologram.SetActive(!IsCompleted && powerSafe);
+            }
+
+            if (!powerSafe)
+            {
+                _wasReadyToSnap = false;
+            }
+        }
+
+        private void HandleSnapped(Grabbable snapped)
+        {
+            if (IsCompleted) return;
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+
+            if (!IsPowerSafe && _mgr != null)
+            {
+                if (snapZone != null)
+                {
+                    snapZone.ReleaseAll();
+                }
+                _mgr.BlockIfLivePower(snapped, snapZone != null ? snapZone.transform.position : transform.position);
+                return;
+            }
+
+            IsCompleted = true;
+            var hand = VRHaptics.GetHoldingHand(snapped);
+
+            if (snapZone != null)
+            {
+                snapZone.CanRemoveItem = false;
+            }
+
+            if (ghostHologram != null)
+            {
+                ghostHologram.SetActive(false);
+            }
+
+            if (snapped != null)
+            {
+                snapped.enabled = false;
+                var rb = snapped.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.isKinematic = true;
+                }
+            }
+
+            ProceduralAudio.Instance.PlayClick();
+            VRHaptics.Pulse(hand, 0.85f, 0.65f, 0.14f);
+            _mgr?.NotifyRepairProgress($"{taskTitle}: подключено!");
+        }
+    }
+}

@@ -13,7 +13,11 @@ namespace BNG {
         public static VRUtils Instance {
             get {
                 if (_instance == null) {
+#if UNITY_2023_1_OR_NEWER
+                    _instance = FindFirstObjectByType<VRUtils>();
+#else
                     _instance = FindObjectOfType<VRUtils>();
+#endif
                     if (_instance == null) {
                         _instance = new GameObject("VRUtils").AddComponent<VRUtils>();
                     }

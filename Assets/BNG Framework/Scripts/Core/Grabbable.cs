@@ -743,7 +743,7 @@ namespace BNG {
                 movePosition(grabberPosition);
                 moveRotation(grabTransform.rotation);
 
-                if (rigid) {
+                if (rigid && !rigid.isKinematic) {
                     rigid.linearVelocity = Vector3.zero;
                 }
 
@@ -1521,7 +1521,7 @@ namespace BNG {
                 }
 
                 // Stop our object on initial grab
-                if(rigid) {
+                if(rigid && !rigid.isKinematic) {
                     rigid.linearVelocity = Vector3.zero;
                     rigid.angularVelocity = Vector3.zero;
                 }
@@ -2064,6 +2064,10 @@ namespace BNG {
                 return;
             }
 
+            if (rigid == null || rigid.isKinematic) {
+                return;
+            }
+
             rigid.linearVelocity = releaseVelocity;
             rigid.angularVelocity = angularVelocity;
         }
@@ -2248,7 +2252,11 @@ namespace BNG {
                 return _player = GameObject.FindGameObjectWithTag("Player").GetComponentInChildren<BNGPlayerController>();
             }
             else {
+#if UNITY_2023_1_OR_NEWER
+                return _player = FindFirstObjectByType<BNGPlayerController>();
+#else
                 return _player = FindObjectOfType<BNGPlayerController>();
+#endif
             }
         }
 

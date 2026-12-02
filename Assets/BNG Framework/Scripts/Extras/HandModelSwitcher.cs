@@ -12,7 +12,11 @@ namespace BNG {
 
         void Start() {
             if(hms == null) {
+#if UNITY_2023_1_OR_NEWER
+                hms = FindFirstObjectByType<HandModelSelector>();
+#else
                 hms = FindObjectOfType<HandModelSelector>();
+#endif
             }
 
             if(hms == null) {

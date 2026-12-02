@@ -133,7 +133,11 @@ namespace BNG {
         public static InputBridge Instance {
             get {
                 if (_instance == null) {
+#if UNITY_2023_1_OR_NEWER
+                    _instance = FindFirstObjectByType<InputBridge>();
+#else
                     _instance = FindObjectOfType<InputBridge>();
+#endif
                     if (_instance == null) {
                         _instance = new GameObject("InputBridge").AddComponent<InputBridge>();
                     }
@@ -1289,7 +1293,9 @@ namespace BNG {
             }
 
             //  Fallback to refresh rate
+#pragma warning disable CS0618
             return GetIsOculusDevice() && XRDevice.refreshRate == 72f;
+#pragma warning restore CS0618
 #else
             if (Application.platform == RuntimePlatform.Android) {
                 return true;

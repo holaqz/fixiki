@@ -99,7 +99,12 @@ namespace BNG {
         }
 
         static void AddDefineSymbol(string symbolName) {
+#if UNITY_2021_2_OR_NEWER
+            UnityEditor.Build.NamedBuildTarget buildTarget = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(EditorUserBuildSettings.selectedBuildTargetGroup);
+            string definesString = PlayerSettings.GetScriptingDefineSymbols(buildTarget);
+#else
             string definesString = PlayerSettings.GetScriptingDefineSymbolsForGroup(EditorUserBuildSettings.selectedBuildTargetGroup);
+#endif
 
             // Already included
             if(definesString.Contains(symbolName)) {
@@ -111,11 +116,20 @@ namespace BNG {
             allDefines.Add(symbolName);
             string result = string.Join(";", allDefines.ToArray());
 
+#if UNITY_2021_2_OR_NEWER
+            PlayerSettings.SetScriptingDefineSymbols(buildTarget, result);
+#else
             PlayerSettings.SetScriptingDefineSymbolsForGroup(EditorUserBuildSettings.selectedBuildTargetGroup, result);
+#endif
         }
 
         static void RemoveDefineSymbol(string symbolName) {
+#if UNITY_2021_2_OR_NEWER
+            UnityEditor.Build.NamedBuildTarget buildTarget = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(EditorUserBuildSettings.selectedBuildTargetGroup);
+            string definesString = PlayerSettings.GetScriptingDefineSymbols(buildTarget);
+#else
             string definesString = PlayerSettings.GetScriptingDefineSymbolsForGroup(EditorUserBuildSettings.selectedBuildTargetGroup);
+#endif
 
             if(definesString.Contains(symbolName + ";")) {
                 definesString = definesString.Replace(symbolName + ";", "");
@@ -127,7 +141,11 @@ namespace BNG {
                 return;
             }
 
+#if UNITY_2021_2_OR_NEWER
+            PlayerSettings.SetScriptingDefineSymbols(buildTarget, definesString);
+#else
             PlayerSettings.SetScriptingDefineSymbolsForGroup(EditorUserBuildSettings.selectedBuildTargetGroup, definesString);
+#endif
         }
     }
 }

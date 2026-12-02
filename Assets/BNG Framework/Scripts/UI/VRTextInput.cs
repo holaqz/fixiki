@@ -62,7 +62,11 @@ namespace BNG {
 
         // Assign the AttachedKeyboard variable when adding the component to a GameObject for the first time
         void Reset() {
+#if UNITY_2023_1_OR_NEWER
+            var keyboard = GameObject.FindFirstObjectByType<VRKeyboard>();
+#else
             var keyboard = GameObject.FindObjectOfType<VRKeyboard>();
+#endif
             if(keyboard) {
                 AttachedKeyboard = keyboard;
                 Debug.Log("Found and attached Keyboard to " + AttachedKeyboard.transform.name);

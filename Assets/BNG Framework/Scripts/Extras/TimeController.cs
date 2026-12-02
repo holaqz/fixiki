@@ -56,7 +56,9 @@ namespace BNG {
         void Start() {
             
             if(SetFixedDelta) {
+#pragma warning disable CS0618
                 Time.fixedDeltaTime = (Time.timeScale / UnityEngine.XR.XRDevice.refreshRate);
+#pragma warning restore CS0618
             }
 
             originalFixedDelta = Time.fixedDeltaTime;
