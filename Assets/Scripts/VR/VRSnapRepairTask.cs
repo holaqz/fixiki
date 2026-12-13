@@ -16,10 +16,15 @@ namespace MicroRepair.VR
         [SerializeField] private bool requiresPowerOff = false;
         [SerializeField] private bool shockOnGrabWhileLive = false;
 
+        [Header("Expansion Prerequisites & Sync")]
+        [SerializeField] private VRDustGroupTask prerequisiteDustTask;
+        [SerializeField] private VRMacroRamSlot linkedMacroSlot;
+
         public bool IsCompleted { get; private set; }
         public string TaskTitle => taskTitle;
         public SnapZone SnapZone => snapZone;
         public Grabbable TargetPart => targetPart;
+        public bool IsPrerequisiteMet => prerequisiteDustTask == null || prerequisiteDustTask.IsCompleted;
 
         private PCRepairGameManager _mgr;
         private bool _wasReadyToSnap;
@@ -28,6 +33,7 @@ namespace MicroRepair.VR
         private bool _hasGhostEmission;
 
         private bool IsPowerSafe => !requiresPowerOff || _mgr == null || _mgr.IsPowerCut;
+        private bool CanAcceptPart => IsPowerSafe && IsPrerequisiteMet;
 
         private void OnEnable()
         {
@@ -118,6 +124,45 @@ namespace MicroRepair.VR
         /// <summary>
         /// Completes the snap task cleanly (usable by automated verification).
         /// </summary>
+        public void ConfigureExpansionPrerequisites(VRDustGroupTask dustPrerequisite, VRMacroRamSlot macroSlot)
+        {
+            prerequisiteDustTask = dustPrerequisite;
+            linkedMacroSlot = macroSlot;
+        }
+
+        public void SyncFromMacroSlot()
+        {
+            if (IsCompleted) return;
+            IsCompleted = true;
+
+            if (snapZone != null && targetPart != null && snapZone.HeldItem == null)
+            {
+                snapZone.enabled = true;
+                snapZone.GrabGrabbable(targetPart);
+            }
+
+            if (snapZone != null)
+            {
+                snapZone.CanRemoveItem = false;
+                snapZone.enabled = false;
+            }
+
+            if (ghostHologram != null)
+            {
+                ghostHologram.SetActive(false);
+            }
+
+            if (targetPart != null)
+            {
+                targetPart.enabled = false;
+                var rb = targetPart.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.isKinematic = true;
+                }
+            }
+        }
+
         public bool ForceSnapForTest()
         {
             if (IsCompleted) return true;
@@ -130,6 +175,12 @@ namespace MicroRepair.VR
                 return false;
             }
 
+            if (!IsPrerequisiteMet)
+            {
+                _mgr?.NotifyRepairProgress($"{taskTitle}: очистите пыль под защёлкой!", true);
+                return false;
+            }
+
             snapZone.enabled = true;
             snapZone.GrabGrabbable(targetPart);
             return IsCompleted;
@@ -137,19 +188,19 @@ namespace MicroRepair.VR
 
         private void RefreshPowerAndGhostState()
         {
-            bool powerSafe = IsPowerSafe;
+            bool canAccept = CanAcceptPart;
 
             if (snapZone != null)
             {
-                snapZone.enabled = !IsCompleted && powerSafe;
+                snapZone.enabled = !IsCompleted && canAccept;
             }
 
             if (ghostHologram != null)
             {
-                ghostHologram.SetActive(!IsCompleted && powerSafe);
+                ghostHologram.SetActive(!IsCompleted && canAccept);
             }
 
-            if (!powerSafe)
+            if (!canAccept)
             {
                 _wasReadyToSnap = false;
             }
@@ -167,6 +218,16 @@ namespace MicroRepair.VR
                     snapZone.ReleaseAll();
                 }
                 _mgr.BlockIfLivePower(snapped, snapZone != null ? snapZone.transform.position : transform.position);
+                return;
+            }
+
+            if (!IsPrerequisiteMet)
+            {
+                if (snapZone != null)
+                {
+                    snapZone.ReleaseAll();
+                }
+                _mgr?.NotifyRepairProgress($"{taskTitle}: очистите пыль под защёлкой!", true);
                 return;
             }
 
@@ -193,6 +254,7 @@ namespace MicroRepair.VR
                 }
             }
 
+            linkedMacroSlot?.SyncFromSmallSlot();
             ProceduralAudio.Instance.PlayClick();
             VRHaptics.Pulse(hand, 0.85f, 0.65f, 0.14f);
             _mgr?.NotifyRepairProgress($"{taskTitle}: подключено!");

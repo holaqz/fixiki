@@ -13,16 +13,36 @@ namespace MicroRepair.VR
     /// </summary>
     public class PCRepairGameManager : MonoBehaviour
     {
-        public static PCRepairGameManager Instance { get; private set; }
+        private static PCRepairGameManager _instance;
+        public static PCRepairGameManager Instance
+        {
+            get
+            {
+                if (_instance == null)
+                {
+                    _instance = FindFirstObjectByType<PCRepairGameManager>();
+                }
+                return _instance;
+            }
+            private set => _instance = value;
+        }
 
         [Header("Scene Tasks")]
         [SerializeField] private FixableCapacitor targetCapacitor;
         [SerializeField] private VRSnapRepairTask gpuPowerTask;
         [SerializeField] private VRSnapRepairTask ramSeatTask;
 
+        [Header("Expansion Tasks & Scale")]
+        [SerializeField] private VRCobwebBarrier cobwebBarrier;
+        [SerializeField] private VRDustGroupTask ramLatchDustTask;
+        [SerializeField] private VRDustGroupTask upperHeatsinkDustTask;
+        [SerializeField] private VRSnapRepairTask upperAuxPowerTask;
+        [SerializeField] private VRScaleModeController scaleController;
+
         [Header("Power & Fans")]
         [SerializeField] private FanRotator[] controlledFans;
         [SerializeField] private Renderer gpuLedRenderer;
+        [SerializeField] private Renderer macroGpuLedRenderer;
         [SerializeField] private Light systemStatusLight;
 
         [Header("Runtime State")]
@@ -42,22 +62,39 @@ namespace MicroRepair.VR
         public bool IsCapacitorRepaired => targetCapacitor == null || targetCapacitor.State == CapacitorState.Repaired;
         public bool IsGpuPowerPlugged => gpuPowerTask == null || gpuPowerTask.IsCompleted;
         public bool IsRamSeated => ramSeatTask == null || ramSeatTask.IsCompleted;
-        public bool AllRepairsComplete => IsCapacitorRepaired && IsGpuPowerPlugged && IsRamSeated;
+        public bool IsCobwebCleared => cobwebBarrier == null || cobwebBarrier.IsCleared;
+        public bool IsRamLatchCleaned => ramLatchDustTask == null || ramLatchDustTask.IsCompleted;
+        public bool IsUpperHeatsinkCleaned => upperHeatsinkDustTask == null || upperHeatsinkDustTask.IsCompleted;
+        public bool IsUpperAuxPlugged => upperAuxPowerTask == null || upperAuxPowerTask.IsCompleted;
+        public bool AllRepairsComplete =>
+            IsCapacitorRepaired &&
+            IsGpuPowerPlugged &&
+            IsRamSeated &&
+            IsCobwebCleared &&
+            IsRamLatchCleaned &&
+            IsUpperHeatsinkCleaned &&
+            IsUpperAuxPlugged;
 
         public FixableCapacitor TargetCapacitor => targetCapacitor;
         public VRSnapRepairTask GpuPowerTask => gpuPowerTask;
         public VRSnapRepairTask RamSeatTask => ramSeatTask;
+        public VRCobwebBarrier CobwebBarrier => cobwebBarrier;
+        public VRDustGroupTask RamLatchDustTask => ramLatchDustTask;
+        public VRDustGroupTask UpperHeatsinkDustTask => upperHeatsinkDustTask;
+        public VRSnapRepairTask UpperAuxPowerTask => upperAuxPowerTask;
+        public VRScaleModeController ScaleController => scaleController;
+        public PlayerScaleMode CurrentScaleMode => scaleController != null ? scaleController.CurrentMode : PlayerScaleMode.SmallFixik;
 
         public event Action OnStateChanged;
 
         private void Awake()
         {
-            if (Instance != null && Instance != this)
+            if (_instance != null && _instance != this)
             {
                 Destroy(gameObject);
                 return;
             }
-            Instance = this;
+            _instance = this;
         }
 
         private void Start()
@@ -84,6 +121,10 @@ namespace MicroRepair.VR
 
         private void OnDestroy()
         {
+            if (_instance == this)
+            {
+                _instance = null;
+            }
             if (targetCapacitor != null)
             {
                 targetCapacitor.OnStateChanged -= OnCapacitorStateChanged;
@@ -104,6 +145,50 @@ namespace MicroRepair.VR
             controlledFans = fans;
             gpuLedRenderer = gpuLed;
             systemStatusLight = statusLight;
+        }
+
+        public void ConfigureExpansion(
+            VRCobwebBarrier cobweb,
+            VRDustGroupTask latchDust,
+            VRDustGroupTask upperDust,
+            VRSnapRepairTask upperAux,
+            VRScaleModeController scaleCtrl,
+            FanRotator[] allControlledFans = null,
+            Renderer macroGpuLed = null)
+        {
+            cobwebBarrier = cobweb;
+            ramLatchDustTask = latchDust;
+            upperHeatsinkDustTask = upperDust;
+            upperAuxPowerTask = upperAux;
+            scaleController = scaleCtrl;
+            if (allControlledFans != null && allControlledFans.Length > 0)
+            {
+                controlledFans = allControlledFans;
+            }
+            macroGpuLedRenderer = macroGpuLed;
+        }
+
+        public void NotifyScaleChanged(PlayerScaleMode mode)
+        {
+            LastFeedbackMessage = mode == PlayerScaleMode.BigHuman
+                ? "Режим: Мастерская (1:1)"
+                : "Режим: Внутри ПК";
+            OnStateChanged?.Invoke();
+        }
+
+        public void NotifyCobwebCleared(VRCobwebBarrier barrier)
+        {
+            LastFeedbackMessage = "Проход под GPU расчищен";
+            OnStateChanged?.Invoke();
+        }
+
+        public void NotifyDustGroupCompleted(VRDustGroupTask task)
+        {
+            if (task != null)
+            {
+                LastFeedbackMessage = $"{task.TaskTitle}: очищено";
+            }
+            OnStateChanged?.Invoke();
         }
 
         public void SetPowerCut(bool cut)
@@ -133,7 +218,7 @@ namespace MicroRepair.VR
             OnStateChanged?.Invoke();
         }
 
-        public void NotifyRepairProgress(string feedback = null)
+        public void NotifyRepairProgress(string feedback = null, bool isWarning = false)
         {
             if (!string.IsNullOrEmpty(feedback))
             {
@@ -356,8 +441,12 @@ namespace MicroRepair.VR
             if (!AllRepairsComplete)
             {
                 var remaining = new List<string>();
+                if (!IsCobwebCleared) remaining.Add("паутина под GPU");
+                if (!IsRamLatchCleaned) remaining.Add("пыль у защёлки ОЗУ");
                 if (!IsCapacitorRepaired) remaining.Add("конденсатор");
                 if (!IsGpuPowerPlugged) remaining.Add("питание GPU");
+                if (!IsUpperHeatsinkCleaned) remaining.Add("пыль на 2-м этаже");
+                if (!IsUpperAuxPlugged) remaining.Add("питание 2-го этажа");
                 if (!IsRamSeated) remaining.Add("ОЗУ");
 
                 message = "Не исправлено: " + string.Join(", ", remaining);
@@ -422,6 +511,19 @@ namespace MicroRepair.VR
                 else
                 {
                     gpuLedRenderer.material.SetColor("_EmissionColor", Color.black);
+                }
+            }
+
+            if (macroGpuLedRenderer != null && macroGpuLedRenderer.material != null)
+            {
+                if (isSystemRunning)
+                {
+                    macroGpuLedRenderer.material.EnableKeyword("_EMISSION");
+                    macroGpuLedRenderer.material.SetColor("_EmissionColor", new Color(0.1f, 0.85f, 1.0f) * 2.5f);
+                }
+                else
+                {
+                    macroGpuLedRenderer.material.SetColor("_EmissionColor", Color.black);
                 }
             }
 

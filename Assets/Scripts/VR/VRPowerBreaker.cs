@@ -54,9 +54,36 @@ namespace MicroRepair.VR
 
         private void Start()
         {
+            if (PCRepairGameManager.Instance != null)
+            {
+                PCRepairGameManager.Instance.OnStateChanged += SyncFromManager;
+                _isPowerCut = PCRepairGameManager.Instance.IsPowerCut;
+            }
+
             if (lever != null)
             {
                 // Apply initial ON/OFF angle after PhysX HingeJoint anchors its 0-deg frame
+                lever.SetLeverAngle(_isPowerCut ? offAngle : onAngle);
+            }
+            ApplyVisuals();
+        }
+
+        private void OnDestroy()
+        {
+            if (PCRepairGameManager.Instance != null)
+            {
+                PCRepairGameManager.Instance.OnStateChanged -= SyncFromManager;
+            }
+        }
+
+        private void SyncFromManager()
+        {
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr == null || mgr.IsPowerCut == _isPowerCut) return;
+
+            _isPowerCut = mgr.IsPowerCut;
+            if (lever != null)
+            {
                 lever.SetLeverAngle(_isPowerCut ? offAngle : onAngle);
             }
             ApplyVisuals();

@@ -58,9 +58,10 @@ namespace MicroRepair.VR
 
             if (headerText != null)
             {
+                string modeTag = _mgr.CurrentScaleMode == PlayerScaleMode.BigHuman ? "[1:1]" : "[ПК]";
                 headerText.text = _mgr.IsSystemRunning
-                    ? "СИСТЕМА В НОРМЕ"
-                    : "ДИАГНОСТИКА ПК";
+                    ? $"СИСТЕМА В НОРМЕ {modeTag}"
+                    : $"ДИАГНОСТИКА ПК {modeTag}";
             }
 
             if (checklistText != null)
@@ -71,21 +72,34 @@ namespace MicroRepair.VR
                         ? "<color=#4cd137>[✓] 1. Питание БП: ВКЛ</color>"
                         : "[ ] 1. Питание БП: ВКЛ");
 
-                string step2 = BuildCapacitorLine();
+                string step2 = _mgr.IsCobwebCleared
+                    ? "<color=#4cd137>[✓] 2. Проход под GPU: чист</color>"
+                    : "[ ] 2. Паутина под GPU";
 
-                string step3 = _mgr.IsGpuPowerPlugged
-                    ? "<color=#4cd137>[✓] 3. Питание GPU (8-pin)</color>"
-                    : "[ ] 3. Питание GPU (8-pin)";
+                string step3 = _mgr.IsRamLatchCleaned
+                    ? "<color=#4cd137>[✓] 3. Защёлка ОЗУ: чиста</color>"
+                    : "[ ] 3. Пыль под защёлкой ОЗУ";
 
-                string step4 = _mgr.IsRamSeated
-                    ? "<color=#4cd137>[✓] 4. ОЗУ (слот A2)</color>"
-                    : "[ ] 4. ОЗУ (слот A2)";
+                string step4 = BuildCapacitorLine().Replace("2. Конденсатор", "4. Конденсатор");
 
-                string step5 = _mgr.IsSystemRunning
-                    ? "<color=#4cd137>[✓] 5. Тест-пуск: норма</color>"
-                    : "[ ] 5. Тест-пуск";
+                string step5 = _mgr.IsGpuPowerPlugged
+                    ? "<color=#4cd137>[✓] 5. Питание GPU (8-pin)</color>"
+                    : "[ ] 5. Питание GPU (8-pin)";
 
-                checklistText.text = $"{step1}\n{step2}\n{step3}\n{step4}\n{step5}";
+                bool upperDone = _mgr.IsUpperHeatsinkCleaned && _mgr.IsUpperAuxPlugged;
+                string step6 = upperDone
+                    ? "<color=#4cd137>[✓] 6. 2-й этаж (Г-плата)</color>"
+                    : "[ ] 6. 2-й этаж: пыль и 4-pin";
+
+                string step7 = _mgr.IsRamSeated
+                    ? "<color=#4cd137>[✓] 7. ОЗУ (1:1 / A2)</color>"
+                    : "[ ] 7. ОЗУ (1:1 / слот A2)";
+
+                string step8 = _mgr.IsSystemRunning
+                    ? "<color=#4cd137>[✓] 8. Тест-пуск: норма</color>"
+                    : "[ ] 8. Тест-пуск";
+
+                checklistText.text = $"{step1}\n{step2}\n{step3}\n{step4}\n{step5}\n{step6}\n{step7}\n{step8}";
             }
 
             if (statusBannerText != null)
