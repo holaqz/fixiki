@@ -75,6 +75,12 @@ namespace BNG {
         public AudioClip SoundOnSnap;
         public AudioClip SoundOnUnsnap;
 
+        [Tooltip("Optional cooldown (seconds) between attach and detach to prevent rapid snap loops on holsters.")]
+        public float SnapCooldown = 0f;
+
+        private float lastDetachTime = -10f;
+        private float lastAudioTime = -10f;
+
 
         [Header("Events")]
         /// <summary>
@@ -120,7 +126,7 @@ namespace BNG {
             ClosestGrabbable = getClosestGrabbable();
 
             // Can we grab something
-            if (HeldItem == null && ClosestGrabbable != null) {
+            if (HeldItem == null && ClosestGrabbable != null && (SnapCooldown <= 0f || Time.time - lastDetachTime >= SnapCooldown)) {
                 float secondsSinceDrop = Time.time - ClosestGrabbable.LastDropTime;
                 if (secondsSinceDrop < MaxDropTime) {
                     GrabGrabbable(ClosestGrabbable);
@@ -305,8 +311,9 @@ namespace BNG {
 
             if (SoundOnSnap) {
                 // Only play the sound if not just starting the scene
-                if (Time.timeSinceLevelLoad > 0.1f) {
-                    VRUtils.Instance.PlaySpatialClipAt(SoundOnSnap, transform.position, 0.75f);
+                if (Time.timeSinceLevelLoad > 0.1f && Time.time - lastAudioTime >= 0.35f) {
+                    lastAudioTime = Time.time;
+                    VRUtils.Instance.PlaySpatialClipAt(SoundOnSnap, transform.position, 0.35f);
                 }
             }
 
@@ -381,6 +388,10 @@ namespace BNG {
                 return false;
             }
 
+            if (SnapCooldown > 0f && (Time.time - LastSnapTime < SnapCooldown)) {
+                return false;
+            }
+
             // Not a valid grab if we just snapped this item in an it's a toggle type
             if (HeldItem.Grabtype == HoldType.Toggle && (Time.time - LastSnapTime < 0.1f)) {
                 return false;
@@ -398,6 +409,8 @@ namespace BNG {
             if (HeldItem == null) {
                 return;
             }
+
+            lastDetachTime = Time.time;
 
             // Still need to keep track of item if we can't fully drop it
             if (!CanDropItem && HeldItem != null) {
@@ -426,8 +439,9 @@ namespace BNG {
             // Play Unsnap sound
             if (HeldItem != null) {
                 if (SoundOnUnsnap) {
-                    if (Time.timeSinceLevelLoad > 0.1f) {
-                        VRUtils.Instance.PlaySpatialClipAt(SoundOnUnsnap, transform.position, 0.75f);
+                    if (Time.timeSinceLevelLoad > 0.1f && Time.time - lastAudioTime >= 0.35f) {
+                        lastAudioTime = Time.time;
+                        VRUtils.Instance.PlaySpatialClipAt(SoundOnUnsnap, transform.position, 0.35f);
                     }
                 }
 

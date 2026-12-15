@@ -30,10 +30,16 @@ namespace MicroRepair.VR
 
         private void Update()
         {
-            PruneDustList();
+            bool beingHeld = grabbable != null && grabbable.enabled && grabbable.BeingHeld;
+            if (!beingHeld)
+            {
+                if (_dustInZone.Count > 0) _dustInZone.Clear();
+                StopLoopingAudio();
+                return;
+            }
 
-            bool beingHeld = grabbable != null && grabbable.BeingHeld;
-            if (!beingHeld || _dustInZone.Count == 0)
+            PruneDustList();
+            if (_dustInZone.Count == 0)
             {
                 StopLoopingAudio();
                 return;
@@ -153,9 +159,27 @@ namespace MicroRepair.VR
 
         private void PruneDustList()
         {
+            Vector3 nozzlePos = nozzleTrigger != null ? nozzleTrigger.transform.TransformPoint(nozzleTrigger.center) : transform.position;
+            float maxDist = nozzleRadius + 0.18f;
+
             for (int i = _dustInZone.Count - 1; i >= 0; i--)
             {
-                if (_dustInZone[i] == null || _dustInZone[i].IsCleaned)
+                var d = _dustInZone[i];
+                if (d == null || d.IsCleaned || !d.gameObject.activeInHierarchy)
+                {
+                    _dustInZone.RemoveAt(i);
+                    continue;
+                }
+
+                var col = d.GetComponent<Collider>();
+                if (col != null && !col.enabled)
+                {
+                    _dustInZone.RemoveAt(i);
+                    continue;
+                }
+
+                Vector3 nearest = col != null ? col.ClosestPoint(nozzlePos) : d.transform.position;
+                if (Vector3.Distance(nozzlePos, nearest) > maxDist)
                 {
                     _dustInZone.RemoveAt(i);
                 }

@@ -134,7 +134,7 @@ namespace MicroRepair.VR
                 case CapacitorState.Dusty:
                     int rem = cap.RemainingDustCount;
                     int tot = cap.TotalDustCount;
-                    return $"[ ] 2. Конденсатор: пыль ({tot - rem}/{tot})";
+                    return $"[ ] 4. Конденсатор: убрать пыль ({tot - rem}/{tot})";
                 case CapacitorState.BrokenSoldered:
                     return $"[ ] 2. Конденсатор: выпайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)";
                 case CapacitorState.BrokenLoose:

@@ -38,11 +38,15 @@ namespace MicroRepair.VR
         private bool _isTransitioning;
         private float _lastSwitchTime = -10f;
         private bool _listenersBound;
+        private bool _hasSavedSmallPose;
+        private Vector3 _savedSmallPos;
+        private float _savedSmallYaw;
 
         public PlayerScaleMode CurrentMode => _currentMode;
         public bool IsBigMode => _currentMode == PlayerScaleMode.BigHuman;
         public bool IsSmallMode => _currentMode == PlayerScaleMode.SmallFixik;
         public bool IsTransitioning => _isTransitioning;
+        public bool HasSavedSmallPose => _hasSavedSmallPose;
 
         private void Awake()
         {
@@ -60,7 +64,7 @@ namespace MicroRepair.VR
             BindButtonListeners();
 
             PlayerScaleMode initial = startInBigMode ? PlayerScaleMode.BigHuman : PlayerScaleMode.SmallFixik;
-            ApplyTeleportImmediate(initial);
+            ApplyTeleportImmediate(initial, isStartup: true);
         }
 
         private void OnDisable()
@@ -214,13 +218,22 @@ namespace MicroRepair.VR
             _isTransitioning = false;
         }
 
-        private void ApplyTeleportImmediate(PlayerScaleMode targetMode)
+        private void ApplyTeleportImmediate(PlayerScaleMode targetMode, bool isStartup = false)
         {
             ResolvePlayerRefs();
+
+            if (!isStartup && _currentMode == PlayerScaleMode.SmallFixik && targetMode != PlayerScaleMode.SmallFixik && playerController != null)
+            {
+                Transform saveSource = characterController != null ? characterController.transform : playerController.transform;
+                _savedSmallPos = saveSource.position;
+                _savedSmallYaw = saveSource.eulerAngles.y;
+                _hasSavedSmallPose = true;
+            }
+
             _currentMode = targetMode;
 
             Transform destination = targetMode == PlayerScaleMode.BigHuman ? bigSpawnPoint : smallSpawnPoint;
-            if (destination != null && playerController != null)
+            if ((destination != null || (targetMode == PlayerScaleMode.SmallFixik && _hasSavedSmallPose)) && playerController != null)
             {
                 Transform moveTarget = characterController != null ? characterController.transform : playerController.transform;
                 if (characterController != null)
@@ -228,15 +241,24 @@ namespace MicroRepair.VR
                     characterController.enabled = false;
                 }
 
-                Vector3 targetPos = destination.position;
-                if (characterController != null)
+                if (targetMode == PlayerScaleMode.SmallFixik && _hasSavedSmallPose)
                 {
-                    float footOffset = characterController.center.y - (characterController.height * 0.5f);
-                    targetPos.y = destination.position.y + 0.05f - footOffset;
+                    moveTarget.position = _savedSmallPos;
+                    moveTarget.eulerAngles = new Vector3(0f, _savedSmallYaw, 0f);
+                }
+                else if (destination != null)
+                {
+                    Vector3 targetPos = destination.position;
+                    if (characterController != null)
+                    {
+                        float footOffset = characterController.center.y - (characterController.height * 0.5f);
+                        targetPos.y = destination.position.y + 0.05f - footOffset;
+                    }
+
+                    moveTarget.position = targetPos;
+                    moveTarget.eulerAngles = new Vector3(0f, destination.eulerAngles.y, 0f);
                 }
 
-                moveTarget.position = targetPos;
-                moveTarget.eulerAngles = new Vector3(0f, destination.eulerAngles.y, 0f);
                 playerController.LastTeleportTime = Time.time;
 
                 Rigidbody rb = moveTarget.GetComponent<Rigidbody>();

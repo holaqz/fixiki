@@ -19,6 +19,7 @@ namespace MicroRepair.VR
         [Header("Expansion Prerequisites & Sync")]
         [SerializeField] private VRDustGroupTask prerequisiteDustTask;
         [SerializeField] private VRMacroRamSlot linkedMacroSlot;
+        [SerializeField] private bool hideTargetPartUntilMacroSync = false;
 
         public bool IsCompleted { get; private set; }
         public string TaskTitle => taskTitle;
@@ -130,14 +131,27 @@ namespace MicroRepair.VR
             linkedMacroSlot = macroSlot;
         }
 
+        public void SetHideTargetPartUntilMacroSync(bool hide)
+        {
+            hideTargetPartUntilMacroSync = hide;
+            RefreshPowerAndGhostState();
+        }
+
         public void SyncFromMacroSlot()
         {
             if (IsCompleted) return;
             IsCompleted = true;
 
+            if (targetPart != null && !targetPart.gameObject.activeSelf)
+            {
+                targetPart.gameObject.SetActive(true);
+            }
+
             if (snapZone != null && targetPart != null && snapZone.HeldItem == null)
             {
                 snapZone.enabled = true;
+                targetPart.transform.position = snapZone.transform.position;
+                targetPart.transform.rotation = snapZone.transform.rotation;
                 snapZone.GrabGrabbable(targetPart);
             }
 
@@ -188,7 +202,13 @@ namespace MicroRepair.VR
 
         private void RefreshPowerAndGhostState()
         {
-            bool canAccept = CanAcceptPart;
+            bool hiddenForMacro = hideTargetPartUntilMacroSync && !IsCompleted;
+            if (targetPart != null && hideTargetPartUntilMacroSync)
+            {
+                targetPart.gameObject.SetActive(IsCompleted);
+            }
+
+            bool canAccept = !hiddenForMacro && CanAcceptPart;
 
             if (snapZone != null)
             {

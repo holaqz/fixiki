@@ -28,7 +28,7 @@ namespace MicroRepair.VR
 
         private void Update()
         {
-            bool beingHeld = grabbable != null && grabbable.BeingHeld;
+            bool beingHeld = grabbable != null && grabbable.enabled && grabbable.BeingHeld;
             UpdateTipGlow(beingHeld);
 
             if (!beingHeld)
