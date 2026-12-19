@@ -28,6 +28,7 @@ namespace MicroRepair.VR
         public bool IsPrerequisiteMet => prerequisiteDustTask == null || prerequisiteDustTask.IsCompleted;
 
         private PCRepairGameManager _mgr;
+        private bool _externalWinchMode;
         private bool _wasReadyToSnap;
         private Renderer _ghostRenderer;
         private Color _baseGhostEmission;
@@ -137,6 +138,27 @@ namespace MicroRepair.VR
             RefreshPowerAndGhostState();
         }
 
+        public void SetExternalWinchMode(bool enabled)
+        {
+            _externalWinchMode = enabled;
+            if (!enabled)
+            {
+                hideTargetPartUntilMacroSync = true;
+            }
+            RefreshPowerAndGhostState();
+        }
+
+        public void CompleteFromWinch()
+        {
+            if (IsCompleted) return;
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+            SyncFromMacroSlot();
+            linkedMacroSlot?.SyncFromSmallSlot();
+            ProceduralAudio.Instance.PlayClick();
+            VRHaptics.PulseBoth(0.85f, 0.65f, 0.14f);
+            _mgr?.NotifyRepairProgress($"{taskTitle}: установлена лебёдкой!");
+        }
+
         public void SyncFromMacroSlot()
         {
             if (IsCompleted) return;
@@ -202,6 +224,20 @@ namespace MicroRepair.VR
 
         private void RefreshPowerAndGhostState()
         {
+            if (_externalWinchMode && !IsCompleted)
+            {
+                if (snapZone != null)
+                {
+                    snapZone.enabled = false;
+                }
+                if (ghostHologram != null)
+                {
+                    ghostHologram.SetActive(IsPrerequisiteMet && IsPowerSafe);
+                }
+                _wasReadyToSnap = false;
+                return;
+            }
+
             bool hiddenForMacro = hideTargetPartUntilMacroSync && !IsCompleted;
             if (targetPart != null && hideTargetPartUntilMacroSync)
             {

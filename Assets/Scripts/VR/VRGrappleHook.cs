@@ -52,6 +52,14 @@ namespace MicroRepair.VR
                 return;
             }
 
+            if (PCRepairGameManager.Instance != null &&
+                PCRepairGameManager.Instance.CurrentScaleMode == PlayerScaleMode.BigHuman)
+            {
+                SetHoveredAnchor(null);
+                HideAimLine();
+                return;
+            }
+
             bool leftHandBusy = leftGrabber != null && leftGrabber.HoldingItem;
             if (leftHandBusy || muzzleTransform == null)
             {
@@ -136,7 +144,7 @@ namespace MicroRepair.VR
             Quaternion landingRot = target.LandingRotation;
             bool rotatePlayer = target.RotatePlayerOnLand;
 
-            ProceduralAudio.Instance.PlayClick();
+            ProceduralAudio.Instance.PlayGrappleShoot();
             VRHaptics.Pulse(ControllerHand.Left, 0.55f, 0.45f, 0.08f);
 
             // 1. Shoot visual rope to the anchor point

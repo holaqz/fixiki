@@ -22,13 +22,16 @@ namespace MicroRepair.VR
 
         private PCRepairGameManager _mgr;
         private bool _isCompleted;
+        private bool _isSealedBlocked;
         private bool _wasBlockedClose;
         private float _lastHintTime = -10f;
 
         public bool IsCompleted => _isCompleted || (smallRamSeatTask != null && smallRamSeatTask.IsCompleted);
+        public bool IsSealedBlocked => _isSealedBlocked;
+        public Grabbable MacroRamStick => macroRamStick;
         private bool IsPowerSafe => _mgr == null || _mgr.IsPowerCut;
         private bool IsLatchClean => ramLatchDustTask == null || ramLatchDustTask.IsCompleted;
-        private bool CanAcceptNow => !IsCompleted && IsPowerSafe && IsLatchClean;
+        private bool CanAcceptNow => !IsCompleted && !_isSealedBlocked && IsPowerSafe && IsLatchClean;
 
         private void Awake()
         {
@@ -96,6 +99,12 @@ namespace MicroRepair.VR
             RefreshVisualState();
         }
 
+        public void SetSealedBlocked(bool blocked)
+        {
+            _isSealedBlocked = blocked;
+            RefreshVisualState();
+        }
+
         public void SyncFromSmallSlot()
         {
             if (_isCompleted) return;
@@ -115,6 +124,12 @@ namespace MicroRepair.VR
         {
             if (IsCompleted) return true;
             if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+
+            if (_isSealedBlocked)
+            {
+                _mgr?.NotifyRepairProgress("Корпус на гарантии (пломбы)! Брось ОЗУ в урну-телепорт", true);
+                return false;
+            }
 
             if (!IsPowerSafe && _mgr != null && macroSnapZone != null)
             {
@@ -148,6 +163,13 @@ namespace MicroRepair.VR
 
             if (_mgr == null) _mgr = PCRepairGameManager.Instance;
 
+            if (_isSealedBlocked)
+            {
+                macroSnapZone?.ReleaseAll();
+                NotifySealedBlocked();
+                return;
+            }
+
             if (!IsPowerSafe && _mgr != null && macroSnapZone != null)
             {
                 macroSnapZone.ReleaseAll();
@@ -166,7 +188,7 @@ namespace MicroRepair.VR
             LockMacroStick();
             smallRamSeatTask?.SyncFromMacroSlot();
             VRHaptics.PulseBoth(0.55f, 0.55f, 0.08f);
-            _mgr?.NotifyRepairProgress("ОЗУ 1:1 установлена в системный блок!", false);
+            _mgr?.NotifyRepairProgress("ОЗУ установлена в системный блок!", false);
             RefreshVisualState();
         }
 
@@ -186,6 +208,16 @@ namespace MicroRepair.VR
                 return;
             }
 
+            if (_isSealedBlocked)
+            {
+                if (!_wasBlockedClose)
+                {
+                    _wasBlockedClose = true;
+                    NotifySealedBlocked();
+                }
+                return;
+            }
+
             if (!IsPowerSafe && _mgr != null)
             {
                 if (!_wasBlockedClose)
@@ -201,6 +233,14 @@ namespace MicroRepair.VR
                 _wasBlockedClose = true;
                 NotifyLatchBlocked();
             }
+        }
+
+        private void NotifySealedBlocked()
+        {
+            if (Time.unscaledTime - _lastHintTime < 1.5f) return;
+            _lastHintTime = Time.unscaledTime;
+            VRHaptics.PulseBoth(0.45f, 0.25f, 0.1f);
+            _mgr?.NotifyRepairProgress("Корпус на гарантии (пломбы)! Брось ОЗУ в урну-телепорт.", true);
         }
 
         private void NotifyLatchBlocked()

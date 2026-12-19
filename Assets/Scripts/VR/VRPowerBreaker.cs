@@ -113,7 +113,7 @@ namespace MicroRepair.VR
             if (beaconObject == null) return;
 
             var mgr = PCRepairGameManager.Instance;
-            bool showBeacon = !_isPowerCut && (mgr == null || !mgr.AllRepairsComplete);
+            bool showBeacon = !_isPowerCut && (mgr == null || (!mgr.CriticalRepairsComplete && !mgr.IsSystemRunning));
             if (beaconObject.activeSelf != showBeacon)
             {
                 beaconObject.SetActive(showBeacon);

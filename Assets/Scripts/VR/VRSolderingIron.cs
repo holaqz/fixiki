@@ -13,16 +13,25 @@ namespace MicroRepair.VR
         [SerializeField] private Grabbable grabbable;
         [SerializeField] private Renderer tipRenderer;
         [SerializeField] private Transform tipPoint;
+        [SerializeField] private Transform gripTransform;
         [SerializeField] private float tipRadius = 0.22f;
+        [SerializeField] private float hotTipBurnRadius = 0.10f;
+        [SerializeField] private float maxAllowedGrabDistFromGrip = 0.18f;
 
         private FixableCapacitor _activeCapacitor;
         private bool _isHeating;
+        private float _lastBurnTime = -10f;
+        private Grabber[] _cachedGrabbers;
 
         private void Awake()
         {
             if (grabbable == null)
             {
                 grabbable = GetComponent<Grabbable>();
+            }
+            if (gripTransform == null)
+            {
+                gripTransform = transform.Find("Iron_Grip");
             }
         }
 
@@ -37,6 +46,35 @@ namespace MicroRepair.VR
                 return;
             }
 
+            // Enforce safe handle grip: reject holding shaft or hot metal tip
+            Grabber primary = grabbable.GetPrimaryGrabber();
+            if (primary != null && !IsGrabPositionSafe(primary.transform.position))
+            {
+                TriggerHotTipBurn(primary.HandSide, primary.transform.position);
+                StopHeatingActive();
+                grabbable.DropItem(false, true);
+                return;
+            }
+
+            // Burn the other hand if it touches the hot tip while held/heated
+            if (tipPoint != null)
+            {
+                if (_cachedGrabbers == null || _cachedGrabbers.Length == 0)
+                {
+                    _cachedGrabbers = FindObjectsByType<Grabber>(FindObjectsSortMode.None);
+                }
+                for (int i = 0; i < _cachedGrabbers.Length; i++)
+                {
+                    Grabber g = _cachedGrabbers[i];
+                    if (g == null || !g.gameObject.activeInHierarchy || g == primary) continue;
+                    if (Vector3.Distance(g.transform.position, tipPoint.position) <= hotTipBurnRadius)
+                    {
+                        TriggerHotTipBurn(g.HandSide, tipPoint.position);
+                        break;
+                    }
+                }
+            }
+
             if (_activeCapacitor != null)
             {
                 ApplyHeatToCapacitor(_activeCapacitor, Time.deltaTime);
@@ -48,11 +86,53 @@ namespace MicroRepair.VR
             StopHeatingActive();
         }
 
-        public void Configure(Grabbable grab, Renderer tipRend, Transform tipTransform)
+        public void Configure(Grabbable grab, Renderer tipRend, Transform tipTransform, Transform grip = null)
         {
             grabbable = grab;
             tipRenderer = tipRend;
             tipPoint = tipTransform;
+            if (grip != null)
+            {
+                gripTransform = grip;
+            }
+            else if (gripTransform == null)
+            {
+                gripTransform = transform.Find("Iron_Grip");
+            }
+        }
+
+        public bool CheckGrabValidityForTest(Vector3 simulatedHandWorldPos)
+        {
+            return IsGrabPositionSafe(simulatedHandWorldPos);
+        }
+
+        private bool IsGrabPositionSafe(Vector3 handPos)
+        {
+            if (gripTransform == null) gripTransform = transform.Find("Iron_Grip");
+            if (gripTransform == null) return true;
+
+            float dGrip = Vector3.Distance(handPos, gripTransform.position);
+            if (dGrip > maxAllowedGrabDistFromGrip) return false;
+            if (tipPoint != null && Vector3.Distance(handPos, tipPoint.position) < dGrip) return false;
+            return true;
+        }
+
+        private void TriggerHotTipBurn(ControllerHand hand, Vector3 sparkPos)
+        {
+            if (Time.unscaledTime - _lastBurnTime < 0.9f) return;
+            _lastBurnTime = Time.unscaledTime;
+
+            ProceduralAudio.Instance.PlayElectricShock();
+            if (hand != ControllerHand.None)
+            {
+                VRHaptics.Pulse(hand, 0.9f, 0.85f, 0.25f);
+            }
+            else
+            {
+                VRHaptics.PulseBoth(0.9f, 0.85f, 0.25f);
+            }
+
+            PCRepairGameManager.Instance?.NotifyRepairProgress("Горячо! Бери паяльник за ручку!", true);
         }
 
         /// <summary>

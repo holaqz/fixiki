@@ -611,6 +611,59 @@ namespace BNG {
             }
         }        
 
+        public virtual void LateUpdate() {
+            SyncKinematicToGrabTransform();
+        }
+
+        protected virtual void OnEnable() {
+            Application.onBeforeRender += OnBeforeRenderKinematicSync;
+        }
+
+        protected virtual void OnDisable() {
+            Application.onBeforeRender -= OnBeforeRenderKinematicSync;
+        }
+
+        void OnBeforeRenderKinematicSync() {
+            SyncKinematicToGrabTransform();
+        }
+
+        protected virtual void SyncKinematicToGrabTransform() {
+            if (!BeingHeld || GrabPhysics != GrabPhysics.Kinematic || remoteGrabbing || grabTransform == null) {
+                return;
+            }
+
+            if (GrabMechanic == GrabType.Precise) {
+                transform.SetPositionAndRotation(grabTransform.position, grabTransform.rotation);
+            }
+            else if (GrabMechanic == GrabType.Snap) {
+                float distCovered = (Time.time - LastGrabTime) * GrabSpeed;
+                float fractionOfJourney = journeyLength > 0.0001f ? Mathf.Clamp01(distCovered / journeyLength) : 1f;
+
+                Grabber g = GetPrimaryGrabber();
+                if (g != null) {
+                    if (ParentToHands) {
+                        transform.localPosition = Vector3.Lerp(transform.localPosition, Vector3.zero - GrabPositionOffset, fractionOfJourney);
+                        transform.localRotation = Quaternion.Lerp(transform.localRotation, grabTransform.localRotation, Time.deltaTime * 10f);
+                    }
+                    else {
+                        Vector3 destination = GetGrabbersAveragedPosition();
+                        Quaternion destRotation = grabTransform.rotation;
+                        if (Application.isEditor) {
+                            destination = getRemotePosition(g);
+                            rotateGrabber(false);
+                        }
+                        transform.SetPositionAndRotation(
+                            Vector3.Lerp(transform.position, destination, fractionOfJourney),
+                            Quaternion.Lerp(transform.rotation, destRotation, Time.deltaTime * 20f));
+                    }
+                }
+                else {
+                    Vector3 destination = GetGrabbersAveragedPosition();
+                    transform.SetPositionAndRotation(destination, grabTransform.rotation);
+                }
+            }
+        }
+
         public virtual void FixedUpdate() {
 
             if (remoteGrabbing) {
@@ -1244,8 +1297,13 @@ namespace BNG {
                 }
             }
             else if (GrabMechanic == GrabType.Precise) {
-                movePosition(grabTransform.position);
-                moveRotation(grabTransform.rotation);
+                if (rigid != null && rigid.isKinematic) {
+                    transform.SetPositionAndRotation(grabTransform.position, grabTransform.rotation);
+                }
+                else {
+                    movePosition(grabTransform.position);
+                    moveRotation(grabTransform.rotation);
+                }
             }
         }
 
@@ -2311,18 +2369,10 @@ namespace BNG {
             PlayerRotation.OnBeforeRotate += LockGrabbableWithRotation;
             PlayerRotation.OnAfterRotate += UnlockGrabbable;
 
-            // Only needed for velocity and physics type movement
+            // Only needed for velocity and physics type movement.
+            // Kinematic items track grabTransform directly in LateUpdate / OnBeforeRender,
+            // so locking them on SmoothLocomotion causes stale-offset fighting during simultaneous move + look.
             if(GrabPhysics == GrabPhysics.Velocity || GrabPhysics == GrabPhysics.PhysicsJoint) {
-                SmoothLocomotion.OnBeforeMove += LockGrabbable;
-                SmoothLocomotion.OnAfterMove += UnlockGrabbable;
-            }
-
-            // Kinematic can use parenting
-            if (GrabPhysics == GrabPhysics.Kinematic && ParentToHands == true) {
-                SmoothLocomotion.OnBeforeMove += LockGrabbableWithRotation;
-                SmoothLocomotion.OnAfterMove += UnlockGrabbable;
-            }
-            else if (GrabPhysics == GrabPhysics.Kinematic && ParentToHands == false) {
                 SmoothLocomotion.OnBeforeMove += LockGrabbable;
                 SmoothLocomotion.OnAfterMove += UnlockGrabbable;
             }
@@ -2340,16 +2390,6 @@ namespace BNG {
 
                 // Specific lock types
                 if (GrabPhysics == GrabPhysics.Velocity || GrabPhysics == GrabPhysics.PhysicsJoint) {
-                    SmoothLocomotion.OnBeforeMove -= LockGrabbable;
-                    SmoothLocomotion.OnAfterMove -= UnlockGrabbable;
-                }
-
-                // Kinematic can use parenting
-                if (GrabPhysics == GrabPhysics.Kinematic && ParentToHands == true) {
-                    SmoothLocomotion.OnBeforeMove -= LockGrabbableWithRotation;
-                    SmoothLocomotion.OnAfterMove -= UnlockGrabbable;
-                }
-                else if (GrabPhysics == GrabPhysics.Kinematic && ParentToHands == false) {
                     SmoothLocomotion.OnBeforeMove -= LockGrabbable;
                     SmoothLocomotion.OnAfterMove -= UnlockGrabbable;
                 }

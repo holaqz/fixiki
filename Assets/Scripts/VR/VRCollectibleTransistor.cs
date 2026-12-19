@@ -94,7 +94,7 @@ namespace MicroRepair.VR
                 sparkleParticles.Stop(false, ParticleSystemStopBehavior.StopEmitting);
             }
 
-            ProceduralAudio.Instance.PlaySuccess();
+            ProceduralAudio.Instance.PlayCoinChime();
             VRHaptics.PulseBoth(0.5f, 0.45f, 0.1f);
             _manager?.NotifyCollected(this);
         }

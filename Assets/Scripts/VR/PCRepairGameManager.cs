@@ -38,6 +38,8 @@ namespace MicroRepair.VR
         [SerializeField] private VRDustGroupTask upperHeatsinkDustTask;
         [SerializeField] private VRSnapRepairTask upperAuxPowerTask;
         [SerializeField] private VRScaleModeController scaleController;
+        [SerializeField] private VRSealedOrderManager sealedOrderManager;
+        [SerializeField] private VRPSUQuestManager psuQuestManager;
 
         [Header("Power & Fans")]
         [SerializeField] private FanRotator[] controlledFans;
@@ -54,6 +56,7 @@ namespace MicroRepair.VR
         private Light _shockLight;
         private CanvasGroup _shockFlashGroup;
         private Coroutine _shockVisualRoutine;
+        private VRTransistorCoinManager _coinManager;
 
         public bool IsPowerCut => isPowerCut;
         public bool IsSystemRunning => isSystemRunning;
@@ -66,6 +69,12 @@ namespace MicroRepair.VR
         public bool IsRamLatchCleaned => ramLatchDustTask == null || ramLatchDustTask.IsCompleted;
         public bool IsUpperHeatsinkCleaned => upperHeatsinkDustTask == null || upperHeatsinkDustTask.IsCompleted;
         public bool IsUpperAuxPlugged => upperAuxPowerTask == null || upperAuxPowerTask.IsCompleted;
+        public bool IsPsuFuseRepaired => psuQuestManager == null || psuQuestManager.IsFuseRepaired;
+        public bool CriticalRepairsComplete =>
+            IsCapacitorRepaired &&
+            IsGpuPowerPlugged &&
+            IsUpperAuxPlugged &&
+            IsPsuFuseRepaired;
         public bool AllRepairsComplete =>
             IsCapacitorRepaired &&
             IsGpuPowerPlugged &&
@@ -73,7 +82,8 @@ namespace MicroRepair.VR
             IsCobwebCleared &&
             IsRamLatchCleaned &&
             IsUpperHeatsinkCleaned &&
-            IsUpperAuxPlugged;
+            IsUpperAuxPlugged &&
+            IsPsuFuseRepaired;
 
         public FixableCapacitor TargetCapacitor => targetCapacitor;
         public VRSnapRepairTask GpuPowerTask => gpuPowerTask;
@@ -83,6 +93,9 @@ namespace MicroRepair.VR
         public VRDustGroupTask UpperHeatsinkDustTask => upperHeatsinkDustTask;
         public VRSnapRepairTask UpperAuxPowerTask => upperAuxPowerTask;
         public VRScaleModeController ScaleController => scaleController;
+        public VRSealedOrderManager SealedOrderManager => sealedOrderManager;
+        public VRPSUQuestManager PsuQuestManager => psuQuestManager;
+        public bool IsSealedOrder => sealedOrderManager != null && sealedOrderManager.IsSealedOrder;
         public PlayerScaleMode CurrentScaleMode => scaleController != null ? scaleController.CurrentMode : PlayerScaleMode.SmallFixik;
 
         public event Action OnStateChanged;
@@ -123,6 +136,7 @@ namespace MicroRepair.VR
         {
             if (_instance == this)
             {
+                ProceduralAudio.Instance.SetFanHum(false);
                 _instance = null;
             }
             if (targetCapacitor != null)
@@ -168,11 +182,19 @@ namespace MicroRepair.VR
             macroGpuLedRenderer = macroGpuLed;
         }
 
+        public void SetSealedOrderManager(VRSealedOrderManager mgr)
+        {
+            sealedOrderManager = mgr;
+        }
+
+        public void SetPsuQuestManager(VRPSUQuestManager mgr)
+        {
+            psuQuestManager = mgr;
+        }
+
         public void NotifyScaleChanged(PlayerScaleMode mode)
         {
-            LastFeedbackMessage = mode == PlayerScaleMode.BigHuman
-                ? "Режим: Мастерская (1:1)"
-                : "Режим: Внутри ПК";
+            sealedOrderManager?.ApplyLightingForScale(mode);
             OnStateChanged?.Invoke();
         }
 
@@ -206,6 +228,7 @@ namespace MicroRepair.VR
                 {
                     isSystemRunning = false;
                     SetFansSpinning(false);
+                    ProceduralAudio.Instance.SetFanHum(false);
                 }
                 LastFeedbackMessage = "БП: ВЫКЛ";
             }
@@ -427,31 +450,72 @@ namespace MicroRepair.VR
             }
         }
 
+        public void CalculateOrderScore(out int score, out string rank, out int coinsCollected, out int coinsTotal)
+        {
+            score = 100;
+            if (!IsCobwebCleared) score -= 10;
+            if (!IsRamLatchCleaned) score -= 10;
+            if (!IsUpperHeatsinkCleaned) score -= 10;
+            if (!IsRamSeated) score -= 15;
+
+            if (_coinManager == null)
+            {
+                _coinManager = FindFirstObjectByType<VRTransistorCoinManager>();
+            }
+            coinsCollected = _coinManager != null ? _coinManager.CollectedCount : 0;
+            coinsTotal = _coinManager != null ? _coinManager.TotalCount : 0;
+            score += coinsCollected * 5;
+            score = Mathf.Clamp(score, 0, 115);
+
+            if (score >= 105) rank = "S+";
+            else if (score >= 100) rank = "S";
+            else if (score >= 85) rank = "A";
+            else if (score >= 70) rank = "B";
+            else rank = "C";
+        }
+
         public bool TryTriggerStartTest(out string message)
         {
             if (isPowerCut)
             {
                 message = "Питание БП отключено";
                 LastFeedbackMessage = message;
-                ProceduralAudio.Instance.PlayClick();
+                ProceduralAudio.Instance.PlayErrorBuzz();
                 OnStateChanged?.Invoke();
                 return false;
             }
 
-            if (!AllRepairsComplete)
+            if (psuQuestManager != null && psuQuestManager.HasUnderRatedFuseInstalled())
+            {
+                psuQuestManager.BlowUnderRatedFuse();
+                TriggerElectricShock(ControllerHand.None, psuQuestManager.BlownSlot != null ? psuQuestManager.BlownSlot.ProbeContactPosition : (Vector3?)null);
+                message = "Предохранитель перегорел при пуске (слишком малый номинал)!";
+                LastFeedbackMessage = message;
+                OnStateChanged?.Invoke();
+                return false;
+            }
+
+            if (psuQuestManager != null && psuQuestManager.HasOverRatedFuseInstalled())
+            {
+                message = "Опасный номинал предохранителя! Поставь точный номинал.";
+                LastFeedbackMessage = message;
+                ProceduralAudio.Instance.PlayErrorBuzz();
+                VRHaptics.PulseBoth(0.45f, 0.55f, 0.14f);
+                OnStateChanged?.Invoke();
+                return false;
+            }
+
+            if (!CriticalRepairsComplete)
             {
                 var remaining = new List<string>();
-                if (!IsCobwebCleared) remaining.Add("паутина под GPU");
-                if (!IsRamLatchCleaned) remaining.Add("пыль у защёлки ОЗУ");
                 if (!IsCapacitorRepaired) remaining.Add("конденсатор");
                 if (!IsGpuPowerPlugged) remaining.Add("питание GPU");
-                if (!IsUpperHeatsinkCleaned) remaining.Add("пыль на 2-м этаже");
                 if (!IsUpperAuxPlugged) remaining.Add("питание 2-го этажа");
-                if (!IsRamSeated) remaining.Add("ОЗУ");
+                if (!IsPsuFuseRepaired) remaining.Add("предохранитель БП");
 
                 message = "Не исправлено: " + string.Join(", ", remaining);
                 LastFeedbackMessage = message;
-                ProceduralAudio.Instance.PlayClick();
+                ProceduralAudio.Instance.PlayErrorBuzz();
                 VRHaptics.PulseBoth(0.3f, 0.5f, 0.15f);
                 OnStateChanged?.Invoke();
                 return false;
@@ -460,10 +524,21 @@ namespace MicroRepair.VR
             isSystemRunning = true;
             SetFansSpinning(true);
             UpdatePowerVisuals();
+            ProceduralAudio.Instance.PlayBootPostBeep();
+            ProceduralAudio.Instance.SetFanHum(true);
             ProceduralAudio.Instance.PlaySuccess();
             VRHaptics.PulseBoth(0.8f, 0.75f, 0.25f);
 
-            message = "Система запущена";
+            var skipped = new List<string>();
+            if (!IsCobwebCleared) skipped.Add("паутина под GPU");
+            if (!IsRamLatchCleaned) skipped.Add("пыль у защёлки ОЗУ");
+            if (!IsUpperHeatsinkCleaned) skipped.Add("пыль на 2-м этаже");
+            if (!IsRamSeated) skipped.Add("ОЗУ");
+
+            CalculateOrderScore(out int score, out string rank, out _, out _);
+            message = skipped.Count > 0
+                ? $"Система запущена | Оценка: {rank} ({score}) (пропущено: {string.Join(", ", skipped)})"
+                : $"Система запущена | Оценка: {rank} ({score})";
             LastFeedbackMessage = message;
             OnStateChanged?.Invoke();
             return true;
