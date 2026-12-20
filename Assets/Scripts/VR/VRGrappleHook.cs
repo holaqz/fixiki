@@ -96,6 +96,23 @@ namespace MicroRepair.VR
             anchorLayers = layers;
         }
 
+        private void OnDisable()
+        {
+            CancelGrapple();
+        }
+
+        public void CancelGrapple()
+        {
+            if (_isGrappling)
+            {
+                StopAllCoroutines();
+                _isGrappling = false;
+            }
+            SetHoveredAnchor(null);
+            HideAimLine();
+            if (ropeLine != null) ropeLine.enabled = false;
+        }
+
         /// <summary>
         /// Fires the grapple hook at a specific anchor (usable by automated verification).
         /// </summary>
@@ -173,6 +190,16 @@ namespace MicroRepair.VR
                 screenFader.FadeInSpeed = 8f;
                 screenFader.DoFadeIn();
                 yield return new WaitForSeconds(fadeHoldDuration);
+            }
+
+            // Abort cleanly if the player switched to Big Mode mid-fade
+            if (PCRepairGameManager.Instance != null &&
+                PCRepairGameManager.Instance.CurrentScaleMode == PlayerScaleMode.BigHuman)
+            {
+                if (ropeLine != null) ropeLine.enabled = false;
+                if (screenFader != null) screenFader.DoFadeOut();
+                _isGrappling = false;
+                yield break;
             }
 
             // 3. Move player cleanly to landing spot while faded

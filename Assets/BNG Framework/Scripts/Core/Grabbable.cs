@@ -664,6 +664,13 @@ namespace BNG {
             }
         }
 
+        public void RotateHeldAroundWorldAxis(Vector3 worldPivot, Vector3 worldAxis, float degrees) {
+            if (BeingHeld && grabTransform != null) {
+                grabTransform.RotateAround(worldPivot, worldAxis, degrees);
+                SyncKinematicToGrabTransform();
+            }
+        }
+
         public virtual void FixedUpdate() {
 
             if (remoteGrabbing) {

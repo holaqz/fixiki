@@ -23,6 +23,7 @@ namespace MicroRepair.VR
         [SerializeField] private Light beaconLight;
 
         private bool _isPowerCut = false;
+        private PCRepairGameManager _mgr;
 
         public bool IsPowerCut => _isPowerCut;
 
@@ -54,10 +55,11 @@ namespace MicroRepair.VR
 
         private void Start()
         {
-            if (PCRepairGameManager.Instance != null)
+            _mgr = PCRepairGameManager.Instance;
+            if (_mgr != null)
             {
-                PCRepairGameManager.Instance.OnStateChanged += SyncFromManager;
-                _isPowerCut = PCRepairGameManager.Instance.IsPowerCut;
+                _mgr.OnStateChanged += SyncFromManager;
+                _isPowerCut = _mgr.IsPowerCut;
             }
 
             if (lever != null)
@@ -70,9 +72,9 @@ namespace MicroRepair.VR
 
         private void OnDestroy()
         {
-            if (PCRepairGameManager.Instance != null)
+            if (_mgr != null)
             {
-                PCRepairGameManager.Instance.OnStateChanged -= SyncFromManager;
+                _mgr.OnStateChanged -= SyncFromManager;
             }
         }
 

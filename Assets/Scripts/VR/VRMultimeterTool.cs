@@ -19,6 +19,7 @@ namespace MicroRepair.VR
         [SerializeField] private float pcProbeRadius = 0.65f;
 
         private VRFuseSlot[] _cachedSlots;
+        private VRFuseItem[] _cachedFuses;
         private VRFuseSlot _lastProbedSlot;
         private VRFuseItem _lastProbedItem;
         private float _lastFeedbackTime = -10f;
@@ -236,14 +237,17 @@ namespace MicroRepair.VR
 
         private VRFuseItem FindLooseFuseTarget()
         {
+            if (_cachedFuses == null || _cachedFuses.Length == 0)
+            {
+                _cachedFuses = FindObjectsByType<VRFuseItem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            }
             Vector3 tipPos = redProbeTip != null ? redProbeTip.position : transform.position;
-            VRFuseItem[] items = FindObjectsByType<VRFuseItem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
             VRFuseItem nearest = null;
             float bestDist = probeRadius;
-            for (int i = 0; i < items.Length; i++)
+            for (int i = 0; i < _cachedFuses.Length; i++)
             {
-                VRFuseItem item = items[i];
-                if (item == null || item.IsSeatedInSlot) continue;
+                VRFuseItem item = _cachedFuses[i];
+                if (item == null || !item.gameObject.activeInHierarchy || item.IsSeatedInSlot) continue;
                 float d = Vector3.Distance(tipPos, item.transform.position);
                 if (d <= bestDist)
                 {

@@ -246,7 +246,11 @@ namespace MicroRepair.VR
             if (macroWarrantyLid != null) macroWarrantyLid.SetActive(sealedOrder);
             if (giantWarrantyLid != null) giantWarrantyLid.SetActive(sealedOrder);
             if (macroTeleportUrn != null) macroTeleportUrn.gameObject.SetActive(sealedOrder);
-            if (beaconFlag != null) beaconFlag.gameObject.SetActive(sealedOrder);
+            if (beaconFlag != null)
+            {
+                if (!sealedOrder) SafeDeactivateGrabbable(beaconFlag.GetComponent<Grabbable>());
+                else beaconFlag.gameObject.SetActive(true);
+            }
             if (ramWinch != null) ramWinch.gameObject.SetActive(sealedOrder);
             if (flashlight != null) flashlight.gameObject.SetActive(true);
 
@@ -260,7 +264,7 @@ namespace MicroRepair.VR
                 smallRamTask.SetExternalWinchMode(sealedOrder);
                 if (sealedOrder && !IsRamLockedInside() && smallRamTask.TargetPart != null)
                 {
-                    smallRamTask.TargetPart.gameObject.SetActive(false);
+                    SafeDeactivateGrabbable(smallRamTask.TargetPart);
                 }
             }
 
@@ -286,6 +290,24 @@ namespace MicroRepair.VR
             {
                 mgr?.NotifyRepairProgress();
             }
+        }
+
+        private static void SafeDeactivateGrabbable(Grabbable g)
+        {
+            if (g == null) return;
+            if (g.BeingHeld)
+            {
+                g.DropItem(false, true);
+            }
+            SnapZone[] zones = FindObjectsByType<SnapZone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < zones.Length; i++)
+            {
+                if (zones[i] != null && zones[i].HeldItem == g)
+                {
+                    zones[i].ReleaseAll();
+                }
+            }
+            g.gameObject.SetActive(false);
         }
 
         private void RefreshButtonLabel()

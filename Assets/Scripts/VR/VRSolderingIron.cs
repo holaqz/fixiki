@@ -15,13 +15,18 @@ namespace MicroRepair.VR
         [SerializeField] private Transform tipPoint;
         [SerializeField] private Transform gripTransform;
         [SerializeField] private float tipRadius = 0.22f;
+        [SerializeField] private float contactSnapRadius = 0.46f;
         [SerializeField] private float hotTipBurnRadius = 0.10f;
         [SerializeField] private float maxAllowedGrabDistFromGrip = 0.18f;
 
         private FixableCapacitor _activeCapacitor;
+        private FixableCapacitor _cachedCapacitor;
         private bool _isHeating;
         private float _lastBurnTime = -10f;
         private Grabber[] _cachedGrabbers;
+        private bool _tipGlowInitialized;
+        private bool _lastTipActive;
+        private bool _lastTipHeating;
 
         private void Awake()
         {
@@ -75,9 +80,21 @@ namespace MicroRepair.VR
                 }
             }
 
-            if (_activeCapacitor != null)
+            if (_cachedCapacitor == null)
             {
-                ApplyHeatToCapacitor(_activeCapacitor, Time.deltaTime);
+                _cachedCapacitor = FindFirstObjectByType<FixableCapacitor>();
+            }
+
+            Vector3 curTipPos = tipPoint != null ? tipPoint.position : transform.position;
+            int contactIdx = _cachedCapacitor != null ? _cachedCapacitor.FindClosestContactIndex(curTipPos, contactSnapRadius) : -1;
+            if (contactIdx >= 0 && (_cachedCapacitor.State == CapacitorState.BrokenSoldered || _cachedCapacitor.State == CapacitorState.NewPlaced))
+            {
+                _activeCapacitor = _cachedCapacitor;
+                ApplyHeatToCapacitor(_cachedCapacitor, Time.deltaTime, contactIdx);
+            }
+            else
+            {
+                StopHeatingActive();
             }
         }
 
@@ -141,13 +158,27 @@ namespace MicroRepair.VR
         public bool HeatNearbyCapacitor(float deltaTime)
         {
             Vector3 center = tipPoint != null ? tipPoint.position : transform.position;
+            if (_cachedCapacitor == null)
+            {
+                _cachedCapacitor = FindFirstObjectByType<FixableCapacitor>();
+            }
+            if (_cachedCapacitor != null)
+            {
+                int idx = _cachedCapacitor.FindClosestContactIndex(center, contactSnapRadius);
+                if (idx >= 0)
+                {
+                    ApplyHeatToCapacitor(_cachedCapacitor, deltaTime, idx);
+                    return true;
+                }
+            }
             var hits = Physics.OverlapSphere(center, tipRadius, ~0, QueryTriggerInteraction.Collide);
             foreach (var hit in hits)
             {
                 var station = hit.GetComponentInParent<VRCapacitorRepairStation>();
                 if (station != null && station.Capacitor != null)
                 {
-                    ApplyHeatToCapacitor(station.Capacitor, deltaTime);
+                    int idx = station.Capacitor.FindClosestContactIndex(center, contactSnapRadius);
+                    ApplyHeatToCapacitor(station.Capacitor, deltaTime, idx);
                     return true;
                 }
             }
@@ -159,20 +190,15 @@ namespace MicroRepair.VR
             var station = other.GetComponentInParent<VRCapacitorRepairStation>();
             if (station != null && station.Capacitor != null)
             {
-                _activeCapacitor = station.Capacitor;
+                _cachedCapacitor = station.Capacitor;
             }
         }
 
         private void OnTriggerExit(Collider other)
         {
-            var station = other.GetComponentInParent<VRCapacitorRepairStation>();
-            if (station != null && station.Capacitor == _activeCapacitor)
-            {
-                StopHeatingActive();
-            }
         }
 
-        private void ApplyHeatToCapacitor(FixableCapacitor cap, float deltaTime)
+        private void ApplyHeatToCapacitor(FixableCapacitor cap, float deltaTime, int contactIdx = -1)
         {
             if (cap == null) return;
 
@@ -186,8 +212,14 @@ namespace MicroRepair.VR
 
             if (cap.State == CapacitorState.BrokenSoldered || cap.State == CapacitorState.NewPlaced)
             {
+                if (contactIdx >= 0 && cap.IsContactDone(contactIdx))
+                {
+                    StopHeatingActive();
+                    return;
+                }
+
                 _isHeating = true;
-                cap.ApplySolderHeat(deltaTime);
+                cap.ApplySolderHeat(deltaTime, contactIdx);
                 VRHaptics.Pulse(VRHaptics.GetHoldingHand(grabbable), 0.6f, 0.35f, 0.05f);
             }
             else if (cap.State == CapacitorState.Dusty)
@@ -213,6 +245,11 @@ namespace MicroRepair.VR
         private void UpdateTipGlow(bool active)
         {
             if (tipRenderer == null || tipRenderer.material == null) return;
+            if (_tipGlowInitialized && _lastTipActive == active && _lastTipHeating == _isHeating) return;
+
+            _tipGlowInitialized = true;
+            _lastTipActive = active;
+            _lastTipHeating = _isHeating;
 
             if (active)
             {

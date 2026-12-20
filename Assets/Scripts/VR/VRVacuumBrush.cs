@@ -178,7 +178,10 @@ namespace MicroRepair.VR
                     continue;
                 }
 
-                Vector3 nearest = col != null ? col.ClosestPoint(nozzlePos) : d.transform.position;
+                bool canClosest = col != null &&
+                    (col is BoxCollider || col is SphereCollider || col is CapsuleCollider ||
+                    (col is MeshCollider mc && mc.convex));
+                Vector3 nearest = canClosest ? col.ClosestPoint(nozzlePos) : d.transform.position;
                 if (Vector3.Distance(nozzlePos, nearest) > maxDist)
                 {
                     _dustInZone.RemoveAt(i);
@@ -199,7 +202,10 @@ namespace MicroRepair.VR
         {
             if (!_isSuckingNow) return;
             _isSuckingNow = false;
-            ProceduralAudio.Instance.SetLoopingSound(false, true);
+            if (ProceduralAudio.HasInstance)
+            {
+                ProceduralAudio.Instance.SetLoopingSound(false, true);
+            }
         }
     }
 }

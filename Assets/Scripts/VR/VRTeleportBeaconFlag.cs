@@ -215,7 +215,7 @@ namespace MicroRepair.VR
             Vector3 pos = transform.position;
             if (!EvaluatePlacement(pos, out string reason))
             {
-                if (rb != null)
+                if (rb != null && (grabbable == null || !grabbable.BeingHeld))
                 {
                     rb.isKinematic = false;
                     rb.useGravity = true;
@@ -266,7 +266,7 @@ namespace MicroRepair.VR
             string n = tr.name;
             string rootName = tr.root != null ? tr.root.name : string.Empty;
             if (rootName == "XR_Rig_Fixiki") return true;
-            if (n == "VR_RAM_Stick_Repair" || tr.IsChildOf(ramSlotTarget)) return true;
+            if (n == "VR_RAM_Stick_Repair" || (ramSlotTarget != null && tr.IsChildOf(ramSlotTarget))) return true;
             if (n == "Motherboard_PCB" || n == "Chassis_Floor_And_Tray" || n == "Giant_Warranty_Lid") return true;
             if (n.StartsWith("Puff") || col.GetComponentInParent<DustPile>() != null) return true;
             if (col.GetComponentInParent<VRCollectibleTransistor>() != null) return true;

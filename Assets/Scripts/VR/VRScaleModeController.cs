@@ -41,6 +41,7 @@ namespace MicroRepair.VR
         private bool _hasSavedSmallPose;
         private Vector3 _savedSmallPos;
         private float _savedSmallYaw;
+        private VRGrappleHook _grappleHook;
 
         public PlayerScaleMode CurrentMode => _currentMode;
         public bool IsBigMode => _currentMode == PlayerScaleMode.BigHuman;
@@ -70,6 +71,12 @@ namespace MicroRepair.VR
         private void OnDisable()
         {
             UnbindButtonListeners();
+            if (_isTransitioning)
+            {
+                StopAllCoroutines();
+                _isTransitioning = false;
+                if (screenFader != null) screenFader.DoFadeOut();
+            }
         }
 
         private void Update()
@@ -162,6 +169,7 @@ namespace MicroRepair.VR
                 _isTransitioning = false;
             }
 
+            _grappleHook?.CancelGrapple();
             ReleaseHeldItems();
             ApplyTeleportImmediate(targetMode);
             if (screenFader != null)
@@ -189,6 +197,7 @@ namespace MicroRepair.VR
                 return;
             }
 
+            _grappleHook?.CancelGrapple();
             _lastSwitchTime = Time.unscaledTime;
             StartCoroutine(SwitchRoutine(targetMode));
         }
@@ -306,6 +315,11 @@ namespace MicroRepair.VR
             if (screenFader == null)
             {
                 screenFader = FindFirstObjectByType<ScreenFader>();
+            }
+
+            if (_grappleHook == null)
+            {
+                _grappleHook = FindFirstObjectByType<VRGrappleHook>();
             }
         }
 

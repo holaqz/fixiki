@@ -21,11 +21,33 @@ namespace MicroRepair.VR
         private Renderer _glassRenderer;
         private Color _intactGlassColor;
         private bool _glassColorCached;
+        private float _capHalfSpan;
+        private bool _capHalfSpanCached;
 
         public int NominalAmps => nominalAmps;
         public bool IsBlown => isBlown;
         public Grabbable Grabbable => grabbable;
         public bool IsSeatedInSlot { get; set; }
+
+        public float CapHalfSpan
+        {
+            get
+            {
+                if (!_capHalfSpanCached)
+                {
+                    Transform top = transform.Find("Cap_Top");
+                    if (top != null && Mathf.Abs(top.localPosition.y) > 0.01f)
+                    {
+                        _capHalfSpan = Mathf.Abs(top.localPosition.y);
+                    }
+                    else if (nominalAmps <= 5) _capHalfSpan = 0.15f;
+                    else if (nominalAmps >= 16) _capHalfSpan = 0.35f;
+                    else _capHalfSpan = 0.24f;
+                    _capHalfSpanCached = true;
+                }
+                return _capHalfSpan;
+            }
+        }
 
         private void Awake()
         {
@@ -71,6 +93,7 @@ namespace MicroRepair.VR
             if (grabbable != null)
             {
                 if (grabbable.BeingHeld) grabbable.DropItem(false, true);
+                grabbable.UpdateOriginalParent(_trayParent);
                 grabbable.enabled = true;
                 grabbable.CanBeSnappedToSnapZone = true;
             }

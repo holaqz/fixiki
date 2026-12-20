@@ -59,6 +59,8 @@ namespace MicroRepair.VR
         private Coroutine _activeLaunchRoutine;
         private Coroutine _screenFlashRoutine;
         private Grabbable _currentlyLaunchedTool;
+        private Rigidbody _currentlyLaunchedRb;
+        private readonly System.Collections.Generic.List<Grabbable> _pendingGravityRestore = new System.Collections.Generic.List<Grabbable>();
         private bool _visibleForScale = true;
         private float _lastToggleTime = -10f;
         private float _menuOpenedTime = -10f;
@@ -99,12 +101,29 @@ namespace MicroRepair.VR
 
         private void Update()
         {
+            UpdatePendingGravityRestores();
             UpdateScaleVisibility();
             if (!_visibleForScale) return;
 
             UpdateDiscoveryAndStow();
             UpdateDroneFollow();
             HandleControls();
+        }
+
+        private void OnDisable()
+        {
+            if (_activeLaunchRoutine != null)
+            {
+                StopCoroutine(_activeLaunchRoutine);
+                _activeLaunchRoutine = null;
+            }
+            if (_currentlyLaunchedRb != null && (_currentlyLaunchedTool == null || !_currentlyLaunchedTool.BeingHeld))
+            {
+                _currentlyLaunchedRb.isKinematic = false;
+                _currentlyLaunchedRb.useGravity = true;
+            }
+            _currentlyLaunchedTool = null;
+            _currentlyLaunchedRb = null;
         }
 
         public void Configure(
@@ -362,6 +381,7 @@ namespace MicroRepair.VR
 
             // 5. Reactivate and move exact single instance to launch point (ZERO Instantiate!)
             g.transform.SetParent(null, true);
+            g.UpdateOriginalParent(null);
             g.gameObject.SetActive(true);
             g.ForceDisableKinematicOnDrop = true;
             g.enabled = true;
@@ -384,8 +404,21 @@ namespace MicroRepair.VR
             VRHaptics.PulseBoth(0.45f, 0.4f, 0.08f);
             FlashScreen("GO!", flashSuccessColor, 0.8f);
 
-            if (_activeLaunchRoutine != null) StopCoroutine(_activeLaunchRoutine);
+            if (_activeLaunchRoutine != null)
+            {
+                StopCoroutine(_activeLaunchRoutine);
+                if (_currentlyLaunchedRb != null && (_currentlyLaunchedTool == null || !_currentlyLaunchedTool.BeingHeld))
+                {
+                    _currentlyLaunchedRb.isKinematic = false;
+                    _currentlyLaunchedRb.useGravity = true;
+                }
+            }
+            if (!_pendingGravityRestore.Contains(g))
+            {
+                _pendingGravityRestore.Add(g);
+            }
             _currentlyLaunchedTool = g;
+            _currentlyLaunchedRb = rb;
             _activeLaunchRoutine = StartCoroutine(ArcLaunchAndHoverRoutine(g, rb, startPos));
         }
 
@@ -448,8 +481,40 @@ namespace MicroRepair.VR
                 rb.isKinematic = false;
                 rb.useGravity = true;
             }
+            if (restoreGravity && _currentlyLaunchedTool != null)
+            {
+                _pendingGravityRestore.Remove(_currentlyLaunchedTool);
+            }
             _currentlyLaunchedTool = null;
+            _currentlyLaunchedRb = null;
             _activeLaunchRoutine = null;
+        }
+
+        private void UpdatePendingGravityRestores()
+        {
+            for (int i = _pendingGravityRestore.Count - 1; i >= 0; i--)
+            {
+                Grabbable g = _pendingGravityRestore[i];
+                if (g == null)
+                {
+                    _pendingGravityRestore.RemoveAt(i);
+                    continue;
+                }
+                if (g == _currentlyLaunchedTool) continue;
+                if (!g.gameObject.activeInHierarchy || g.BeingHeld) continue;
+
+                var fl = g.GetComponent<VRFlashlightTool>();
+                if (fl != null && fl.IsShoulderMounted) continue;
+                if (g.transform.parent != null && g.transform.parent.GetComponentInParent<SnapZone>() != null) continue;
+
+                var rb = g.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.isKinematic = false;
+                    rb.useGravity = true;
+                }
+                _pendingGravityRestore.RemoveAt(i);
+            }
         }
 
         private void UpdateDroneFollow()
@@ -518,8 +583,8 @@ namespace MicroRepair.VR
                 return;
             }
 
-            // PC 1..6 hotkeys when radial menu is open
-            for (int i = 0; i < SlotCount && i < 6; i++)
+            // PC 1..7 hotkeys when radial menu is open
+            for (int i = 0; i < SlotCount && i < 7; i++)
             {
                 if (WasDigitPressed(i))
                 {
@@ -766,6 +831,7 @@ namespace MicroRepair.VR
                 if (idx == 3 && kb.digit4Key.wasPressedThisFrame) return true;
                 if (idx == 4 && kb.digit5Key.wasPressedThisFrame) return true;
                 if (idx == 5 && kb.digit6Key.wasPressedThisFrame) return true;
+                if (idx == 6 && kb.digit7Key.wasPressedThisFrame) return true;
             }
 #endif
 #if ENABLE_LEGACY_INPUT_MANAGER

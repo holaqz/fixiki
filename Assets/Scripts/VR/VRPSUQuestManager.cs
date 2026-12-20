@@ -173,6 +173,11 @@ namespace MicroRepair.VR
                         : $"[ ] 8. БП: неверный номинал ({broken.InstalledWrongAmps}A ≠ {broken.RequiredAmps}A)";
                 }
 
+                if (broken.State == FuseSlotState.HalfSeated)
+                {
+                    return $"[ ] 8. БП: защёлкни пред в {broken.SlotLabel}";
+                }
+
                 if (broken.State == FuseSlotState.Empty)
                 {
                     return $"[ ] 8. БП: вставь пред {broken.RequiredAmps}A в {broken.SlotLabel}";

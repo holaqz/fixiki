@@ -15,6 +15,8 @@ namespace MicroRepair.VR
         [SerializeField] private Renderer capRenderer;
         [SerializeField] private Text buttonLabel;
 
+        private PCRepairGameManager _mgr;
+
         private void Awake()
         {
             if (physicalButton == null)
@@ -41,18 +43,19 @@ namespace MicroRepair.VR
 
         private void Start()
         {
-            if (PCRepairGameManager.Instance != null)
+            _mgr = PCRepairGameManager.Instance;
+            if (_mgr != null)
             {
-                PCRepairGameManager.Instance.OnStateChanged += RefreshVisuals;
+                _mgr.OnStateChanged += RefreshVisuals;
             }
             RefreshVisuals();
         }
 
         private void OnDestroy()
         {
-            if (PCRepairGameManager.Instance != null)
+            if (_mgr != null)
             {
-                PCRepairGameManager.Instance.OnStateChanged -= RefreshVisuals;
+                _mgr.OnStateChanged -= RefreshVisuals;
             }
         }
 

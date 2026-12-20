@@ -510,7 +510,30 @@ namespace MicroRepair.Editor
                     || tn == "VRCobwebBarrier"
                     || tn == "VRDustGroupTask"
                     || tn == "VRMacroRamSlot"
-                    || tn == "VRScaleModeController")
+                    || tn == "VRScaleModeController"
+                    || tn == "VRPSUQuestManager"
+                    || tn == "VRFuseSlot"
+                    || tn == "VRFuseItem"
+                    || tn == "VRCircuitSwitchPuzzle"
+                    || tn == "VRCircuitSwitchHitbox"
+                    || tn == "VRScrew"
+                    || tn == "VRScrewPanel"
+                    || tn == "VRHingedDoor"
+                    || tn == "VRFrayedCableTask"
+                    || tn == "VRTapeRollTool"
+                    || tn == "VRFlashlightTool"
+                    || tn == "VRMultimeterTool"
+                    || tn == "VRScrewdriverTool"
+                    || tn == "VRPomogator"
+                    || tn == "VRPomogatorSlotButton"
+                    || tn == "VRRamWinch"
+                    || tn == "VRTeleportBeaconFlag"
+                    || tn == "VRTeleportUrn"
+                    || tn == "VRCollectibleTransistor"
+                    || tn == "VRTransistorCoinManager"
+                    || tn == "VRCurvedCableBundle"
+                    || tn == "VRSealedOrderManager"
+                    || tn == "VRChestScaleTrigger")
                 {
                     return true;
                 }
@@ -536,7 +559,21 @@ namespace MicroRepair.Editor
                 if (mn.IndexOf("Ghost", StringComparison.OrdinalIgnoreCase) >= 0
                     || mn.IndexOf("Hologram", StringComparison.OrdinalIgnoreCase) >= 0
                     || mn.IndexOf("Solder_Glow", StringComparison.OrdinalIgnoreCase) >= 0
-                    || mn.IndexOf("ValidTeleport", StringComparison.OrdinalIgnoreCase) >= 0)
+                    || mn.IndexOf("ValidTeleport", StringComparison.OrdinalIgnoreCase) >= 0
+                    || mn.StartsWith("Mat_Pipe_", StringComparison.Ordinal)
+                    || mn.StartsWith("Mat_SwRing_", StringComparison.Ordinal)
+                    || mn.StartsWith("Mat_Term_", StringComparison.Ordinal)
+                    || mn == "Mat_Button_Cap"
+                    || mn == "Mat_Block2_ShieldGlass"
+                    || mn == "Mat_Block2_FuseGhost"
+                    || mn == "Mat_Block2_CircuitPulse"
+                    || mn == "Mat_Block1_WarrantyLid"
+                    || mn == "Mat_Block1_SealStrip"
+                    || mn == "Mat_Block1_PortalCyan"
+                    || mn == "Mat_Block1_OrangeBtn"
+                    || mn.StartsWith("Mat_Block3_Polarity", StringComparison.Ordinal)
+                    || mn.StartsWith("Mat_Block3_Tape", StringComparison.Ordinal)
+                    || mn == "Mat_Block3_CopperBare")
                 {
                     return true;
                 }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -24,6 +25,7 @@ namespace MicroRepair.VR
         private int _lastWinchPct = -1;
         private int _lastCoinsCollected = -1;
         private int _lastPomogatorUnlocked = -1;
+        private int _lastCableBands = -1;
 
         private void Start()
         {
@@ -66,6 +68,9 @@ namespace MicroRepair.VR
 
             int unlockedNow = _pomogator != null ? _pomogator.UnlockedCount : 0;
             if (unlockedNow != _lastPomogatorUnlocked) dirty = true;
+
+            int cableBandsNow = _mgr.FrayedCableTask != null ? _mgr.FrayedCableTask.WrappedBands : -1;
+            if (cableBandsNow != _lastCableBands) dirty = true;
 
             if (dirty)
             {
@@ -145,9 +150,13 @@ namespace MicroRepair.VR
                     ? _mgr.PsuQuestManager.GetChecklistLine()
                     : "<color=#4cd137>[✓] 8. БП: норма</color>";
 
-                string step9 = _mgr.IsSystemRunning
-                    ? "<color=#4cd137>[✓] 9. Тест-пуск: норма</color>"
-                    : "[ ] 9. Тест-пуск";
+                string step9 = _mgr.IsCableTaped
+                    ? "<color=#4cd137>[✓] 9. Провод: заизолирован</color>"
+                    : "[ ] 9. Оголённый провод: изолента";
+
+                string step10 = _mgr.IsSystemRunning
+                    ? "<color=#4cd137>[✓] 10. Тест-пуск: норма</color>"
+                    : "[ ] 10. Тест-пуск";
 
                 ResolveExtraRefs();
                 int coinsNow = _coinManager != null ? _coinManager.CollectedCount : 0;
@@ -166,7 +175,28 @@ namespace MicroRepair.VR
                     footer = $"<color=#9ecae1>Транзисторы: {coinsNow}/{coinsTotal}  |  Помогатор: {unlockedNow}/{slotTotal}</color>";
                 }
 
-                checklistText.text = $"{step1}\n{step2}\n{step3}\n{step4}\n{step5}\n{step6}\n{step7}\n{step8}\n{step9}\n{footer}";
+                var lines = new List<string>(12);
+                lines.Add(step1);
+                lines.Add(step2);
+                lines.Add(step3);
+                lines.Add(step4);
+                lines.Add(step5);
+                if (_mgr.HasUpperFloorTasks)
+                {
+                    lines.Add(step6);
+                }
+                lines.Add(step7);
+                lines.Add(step8);
+                lines.Add(step9);
+                lines.Add(step10);
+
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    lines[i] = RenumberChecklistLine(lines[i], i + 1);
+                }
+                lines.Add(footer);
+
+                checklistText.text = string.Join("\n", lines);
 
                 var cap = _mgr.TargetCapacitor;
                 if (cap != null)
@@ -181,6 +211,7 @@ namespace MicroRepair.VR
                 }
                 _lastCoinsCollected = coinsNow;
                 _lastPomogatorUnlocked = unlockedNow;
+                _lastCableBands = _mgr.FrayedCableTask != null ? _mgr.FrayedCableTask.WrappedBands : -1;
             }
 
             if (statusBannerText != null)
@@ -215,11 +246,13 @@ namespace MicroRepair.VR
                 case CapacitorState.Dusty:
                     return "[ ] 4. Конденсатор: убрать пыль";
                 case CapacitorState.BrokenSoldered:
-                    return $"[ ] 4. Конденсатор: выпайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)";
+                    return cap.WasBlownByPolarity
+                        ? $"[ ] 4. Конденсатор хлопнул (+/−): выпайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)"
+                        : $"[ ] 4. Конденсатор: выпайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)";
                 case CapacitorState.BrokenLoose:
                     return "[ ] 4. Конденсатор: демонтаж";
                 case CapacitorState.EmptySocket:
-                    return "[ ] 4. Конденсатор: сокет пуст";
+                    return "[ ] 4. Конденсатор: вставь (+ / −)";
                 case CapacitorState.NewPlaced:
                     return $"[ ] 4. Конденсатор: пайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)";
                 case CapacitorState.Repaired:
@@ -227,6 +260,24 @@ namespace MicroRepair.VR
                 default:
                     return "[ ] 4. Конденсатор";
             }
+        }
+
+        private static string RenumberChecklistLine(string line, int stepNumber)
+        {
+            if (string.IsNullOrEmpty(line)) return line;
+            int bracketIdx = line.IndexOf("] ");
+            if (bracketIdx < 0) return line;
+            int numStart = bracketIdx + 2;
+            int numEnd = numStart;
+            while (numEnd < line.Length && char.IsDigit(line[numEnd]))
+            {
+                numEnd++;
+            }
+            if (numEnd > numStart && numEnd < line.Length && line[numEnd] == '.')
+            {
+                return line.Substring(0, numStart) + stepNumber + line.Substring(numEnd);
+            }
+            return line;
         }
     }
 }

@@ -359,10 +359,6 @@ namespace MicroRepair.VR
                 PCRepairGameManager.Instance?.NotifyRepairProgress(
                     "ОЗУ над слотом! Раскрути лебёдку вниз [Q / Колёсико вниз]");
             }
-            else
-            {
-                PCRepairGameManager.Instance?.NotifyRepairProgress();
-            }
 
             RefreshVisuals();
         }
@@ -411,10 +407,6 @@ namespace MicroRepair.VR
             if (_lowerProgress >= 1f && !dustBlocked)
             {
                 CompleteWinch();
-            }
-            else
-            {
-                PCRepairGameManager.Instance?.NotifyRepairProgress();
             }
         }
 

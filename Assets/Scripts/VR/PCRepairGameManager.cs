@@ -14,6 +14,7 @@ namespace MicroRepair.VR
     public class PCRepairGameManager : MonoBehaviour
     {
         private static PCRepairGameManager _instance;
+        public static bool HasInstance => _instance != null;
         public static PCRepairGameManager Instance
         {
             get
@@ -40,6 +41,7 @@ namespace MicroRepair.VR
         [SerializeField] private VRScaleModeController scaleController;
         [SerializeField] private VRSealedOrderManager sealedOrderManager;
         [SerializeField] private VRPSUQuestManager psuQuestManager;
+        [SerializeField] private VRFrayedCableTask frayedCableTask;
 
         [Header("Power & Fans")]
         [SerializeField] private FanRotator[] controlledFans;
@@ -67,23 +69,31 @@ namespace MicroRepair.VR
         public bool IsRamSeated => ramSeatTask == null || ramSeatTask.IsCompleted;
         public bool IsCobwebCleared => cobwebBarrier == null || cobwebBarrier.IsCleared;
         public bool IsRamLatchCleaned => ramLatchDustTask == null || ramLatchDustTask.IsCompleted;
-        public bool IsUpperHeatsinkCleaned => upperHeatsinkDustTask == null || upperHeatsinkDustTask.IsCompleted;
-        public bool IsUpperAuxPlugged => upperAuxPowerTask == null || upperAuxPowerTask.IsCompleted;
+        public bool IsUpperHeatsinkCleaned => upperHeatsinkDustTask == null || !upperHeatsinkDustTask.gameObject.activeInHierarchy || upperHeatsinkDustTask.IsCompleted;
+        public bool IsUpperAuxPlugged => upperAuxPowerTask == null || !upperAuxPowerTask.gameObject.activeInHierarchy || upperAuxPowerTask.IsCompleted;
+        public bool HasUpperFloorTasks =>
+            (upperHeatsinkDustTask != null && upperHeatsinkDustTask.gameObject.activeInHierarchy) ||
+            (upperAuxPowerTask != null && upperAuxPowerTask.gameObject.activeInHierarchy);
         public bool IsPsuFuseRepaired => psuQuestManager == null || psuQuestManager.IsFuseRepaired;
+        public bool IsCableTaped => frayedCableTask == null || frayedCableTask.IsRepaired;
         public bool CriticalRepairsComplete =>
             IsCapacitorRepaired &&
+            (targetCapacitor == null || !targetCapacitor.IsPolarityReversed) &&
             IsGpuPowerPlugged &&
             IsUpperAuxPlugged &&
-            IsPsuFuseRepaired;
+            IsPsuFuseRepaired &&
+            IsCableTaped;
         public bool AllRepairsComplete =>
             IsCapacitorRepaired &&
+            (targetCapacitor == null || !targetCapacitor.IsPolarityReversed) &&
             IsGpuPowerPlugged &&
             IsRamSeated &&
             IsCobwebCleared &&
             IsRamLatchCleaned &&
             IsUpperHeatsinkCleaned &&
             IsUpperAuxPlugged &&
-            IsPsuFuseRepaired;
+            IsPsuFuseRepaired &&
+            IsCableTaped;
 
         public FixableCapacitor TargetCapacitor => targetCapacitor;
         public VRSnapRepairTask GpuPowerTask => gpuPowerTask;
@@ -95,6 +105,7 @@ namespace MicroRepair.VR
         public VRScaleModeController ScaleController => scaleController;
         public VRSealedOrderManager SealedOrderManager => sealedOrderManager;
         public VRPSUQuestManager PsuQuestManager => psuQuestManager;
+        public VRFrayedCableTask FrayedCableTask => frayedCableTask;
         public bool IsSealedOrder => sealedOrderManager != null && sealedOrderManager.IsSealedOrder;
         public PlayerScaleMode CurrentScaleMode => scaleController != null ? scaleController.CurrentMode : PlayerScaleMode.SmallFixik;
 
@@ -136,7 +147,10 @@ namespace MicroRepair.VR
         {
             if (_instance == this)
             {
-                ProceduralAudio.Instance.SetFanHum(false);
+                if (ProceduralAudio.HasInstance)
+                {
+                    ProceduralAudio.Instance.SetFanHum(false);
+                }
                 _instance = null;
             }
             if (targetCapacitor != null)
@@ -190,6 +204,11 @@ namespace MicroRepair.VR
         public void SetPsuQuestManager(VRPSUQuestManager mgr)
         {
             psuQuestManager = mgr;
+        }
+
+        public void SetFrayedCableTask(VRFrayedCableTask task)
+        {
+            frayedCableTask = task;
         }
 
         public void NotifyScaleChanged(PlayerScaleMode mode)
@@ -505,6 +524,16 @@ namespace MicroRepair.VR
                 return false;
             }
 
+            if (targetCapacitor != null && targetCapacitor.State == CapacitorState.Repaired && targetCapacitor.IsPolarityReversed)
+            {
+                targetCapacitor.ExplodeReversedPolarity();
+                VRHaptics.PulseBoth(1.0f, 0.95f, 0.35f);
+                message = "ХЛОПОК! Конденсатор впаян обратной полярностью (+ / −)!";
+                LastFeedbackMessage = message;
+                OnStateChanged?.Invoke();
+                return false;
+            }
+
             if (!CriticalRepairsComplete)
             {
                 var remaining = new List<string>();
@@ -512,6 +541,11 @@ namespace MicroRepair.VR
                 if (!IsGpuPowerPlugged) remaining.Add("питание GPU");
                 if (!IsUpperAuxPlugged) remaining.Add("питание 2-го этажа");
                 if (!IsPsuFuseRepaired) remaining.Add("предохранитель БП");
+                if (!IsCableTaped)
+                {
+                    remaining.Add("оголённый провод");
+                    frayedCableTask?.EmitShortCircuitBurst();
+                }
 
                 message = "Не исправлено: " + string.Join(", ", remaining);
                 LastFeedbackMessage = message;

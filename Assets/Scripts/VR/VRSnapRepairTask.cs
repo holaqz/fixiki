@@ -15,6 +15,7 @@ namespace MicroRepair.VR
         [SerializeField] private GameObject ghostHologram;
         [SerializeField] private bool requiresPowerOff = false;
         [SerializeField] private bool shockOnGrabWhileLive = false;
+        [SerializeField] private GameObject[] activateOnComplete;
 
         [Header("Expansion Prerequisites & Sync")]
         [SerializeField] private VRDustGroupTask prerequisiteDustTask;
@@ -76,6 +77,7 @@ namespace MicroRepair.VR
                 }
             }
 
+            SetActivatedObjects(IsCompleted);
             RefreshPowerAndGhostState();
         }
 
@@ -123,6 +125,24 @@ namespace MicroRepair.VR
             shockOnGrabWhileLive = shockOnGrab;
         }
 
+        public void SetActivateOnComplete(params GameObject[] objects)
+        {
+            activateOnComplete = objects;
+            SetActivatedObjects(IsCompleted);
+        }
+
+        private void SetActivatedObjects(bool active)
+        {
+            if (activateOnComplete == null) return;
+            for (int i = 0; i < activateOnComplete.Length; i++)
+            {
+                if (activateOnComplete[i] != null)
+                {
+                    activateOnComplete[i].SetActive(active);
+                }
+            }
+        }
+
         /// <summary>
         /// Completes the snap task cleanly (usable by automated verification).
         /// </summary>
@@ -135,6 +155,7 @@ namespace MicroRepair.VR
         public void SetHideTargetPartUntilMacroSync(bool hide)
         {
             hideTargetPartUntilMacroSync = hide;
+            SetActivatedObjects(IsCompleted);
             RefreshPowerAndGhostState();
         }
 
@@ -145,6 +166,7 @@ namespace MicroRepair.VR
             {
                 hideTargetPartUntilMacroSync = true;
             }
+            SetActivatedObjects(IsCompleted);
             RefreshPowerAndGhostState();
         }
 
@@ -153,6 +175,7 @@ namespace MicroRepair.VR
             if (IsCompleted) return;
             if (_mgr == null) _mgr = PCRepairGameManager.Instance;
             SyncFromMacroSlot();
+            SetActivatedObjects(true);
             linkedMacroSlot?.SyncFromSmallSlot();
             ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.85f, 0.65f, 0.14f);
@@ -197,6 +220,8 @@ namespace MicroRepair.VR
                     rb.isKinematic = true;
                 }
             }
+
+            SetActivatedObjects(true);
         }
 
         public bool ForceSnapForTest()
@@ -310,6 +335,7 @@ namespace MicroRepair.VR
                 }
             }
 
+            SetActivatedObjects(true);
             linkedMacroSlot?.SyncFromSmallSlot();
             ProceduralAudio.Instance.PlayClick();
             VRHaptics.Pulse(hand, 0.85f, 0.65f, 0.14f);

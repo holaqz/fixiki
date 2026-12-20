@@ -21,6 +21,10 @@ namespace MicroRepair.VR
         [SerializeField] private VRDustGroupTask ramLatchDustTask;
 
         private PCRepairGameManager _mgr;
+        private GrabbablesInTrigger _snapTrigger;
+        private bool _visualsInitialized;
+        private bool _lastVisualCompleted;
+        private bool _lastVisualAccept;
         private bool _isCompleted;
         private bool _isSealedBlocked;
         private bool _wasBlockedClose;
@@ -38,6 +42,10 @@ namespace MicroRepair.VR
             if (macroSnapZone == null)
             {
                 macroSnapZone = GetComponentInChildren<SnapZone>();
+            }
+            if (macroSnapZone != null)
+            {
+                _snapTrigger = macroSnapZone.GetComponent<GrabbablesInTrigger>();
             }
         }
 
@@ -84,6 +92,7 @@ namespace MicroRepair.VR
             }
 
             macroSnapZone = zone;
+            _snapTrigger = macroSnapZone != null ? macroSnapZone.GetComponent<GrabbablesInTrigger>() : null;
             macroRamStick = stick;
             macroGhostHologram = ghost;
             statusLampRenderer = lamp;
@@ -200,8 +209,7 @@ namespace MicroRepair.VR
                 return;
             }
 
-            var trigger = macroSnapZone.GetComponent<GrabbablesInTrigger>();
-            bool nearSlot = trigger != null && trigger.NearbyGrabbables != null && trigger.NearbyGrabbables.ContainsValue(macroRamStick);
+            bool nearSlot = _snapTrigger != null && _snapTrigger.NearbyGrabbables != null && _snapTrigger.NearbyGrabbables.ContainsValue(macroRamStick);
             if (!nearSlot)
             {
                 _wasBlockedClose = false;
@@ -273,7 +281,16 @@ namespace MicroRepair.VR
 
         private void RefreshVisualState()
         {
+            bool completed = IsCompleted;
             bool accept = CanAcceptNow;
+            if (_visualsInitialized && _lastVisualCompleted == completed && _lastVisualAccept == accept)
+            {
+                return;
+            }
+            _visualsInitialized = true;
+            _lastVisualCompleted = completed;
+            _lastVisualAccept = accept;
+
             if (macroSnapZone != null)
             {
                 macroSnapZone.enabled = accept;
@@ -290,7 +307,7 @@ namespace MicroRepair.VR
             if (lampMat != null)
             {
                 Color c;
-                if (IsCompleted)
+                if (completed)
                 {
                     c = new Color(0.15f, 0.95f, 0.45f);
                 }

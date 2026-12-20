@@ -82,6 +82,7 @@ namespace MicroRepair.VR
         private Vector3 _buttonBaseLocalPos;
         private bool _hasButtonBase;
         private bool _isPulsing;
+        private VRPomogator _pomogator;
 
         public bool IsSolved { get; private set; }
         public bool IsSwitchDown(int index) => index >= 0 && index < 5 && _isDown[index];
@@ -115,6 +116,26 @@ namespace MicroRepair.VR
         private void Start()
         {
             RefreshVisuals();
+        }
+
+        private void OnDisable()
+        {
+            if (_pulseRoutine != null)
+            {
+                StopCoroutine(_pulseRoutine);
+                _pulseRoutine = null;
+            }
+            if (_buttonAnimRoutine != null)
+            {
+                StopCoroutine(_buttonAnimRoutine);
+                _buttonAnimRoutine = null;
+            }
+            _isPulsing = false;
+            if (pulseOrb != null) pulseOrb.gameObject.SetActive(false);
+            if (_hasButtonBase && pulseButtonCap != null)
+            {
+                pulseButtonCap.localPosition = _buttonBaseLocalPos;
+            }
         }
 
         private void Update()
@@ -659,6 +680,9 @@ namespace MicroRepair.VR
             }
 
             // Number shortcuts 1..5 for switches & T for Ток pulse on PC when looking near board
+            if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>();
+            if (_pomogator != null && _pomogator.IsMenuOpen) return;
+
             if (WasDigitPressed(0)) ToggleSwitch(0);
             else if (WasDigitPressed(1)) ToggleSwitch(1);
             else if (WasDigitPressed(2)) ToggleSwitch(2);

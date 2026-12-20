@@ -13,12 +13,14 @@ namespace MicroRepair.VR
         BlownReadyToPull = 4,
         Empty = 5,
         ReplacedWrong = 6,
-        Repaired = 7
+        Repaired = 7,
+        HalfSeated = 8
     }
 
     /// <summary>
     /// Individual PSU fuse holder supporting multimeter diagnosis, 2-axis wiggle extraction
-    /// (for both blown AND intact fuses), proximity auto-snap insertion, and nominal-rating validation (5A / 10A / 16A).
+    /// (for both blown AND intact fuses), less-sensitive two-stage cartridge insertion
+    /// (seat one end at a tilt, then push/click the protruding end flush), and nominal-rating validation (5A / 10A / 16A).
     /// </summary>
     public class VRFuseSlot : MonoBehaviour
     {
@@ -40,8 +42,16 @@ namespace MicroRepair.VR
         [SerializeField] private float vrPullDistance = 0.08f;
         [SerializeField] private float pcOperateRadius = 2.6f;
         [SerializeField] private int swingsPerAxis = 3;
-        [SerializeField] private float proximitySnapRadius = 0.42f;
-        [SerializeField] private float heldSnapRadius = 0.26f;
+        [SerializeField] private float clipSnapRadiusHeld = 0.14f;
+        [SerializeField] private float clipSnapRadiusReleased = 0.16f;
+        [SerializeField] private float maxJawPlaneZOffset = 0.12f;
+        [SerializeField] private float maxInsertTiltAngle = 46f;
+        [SerializeField] private float heldInsertDwellSeconds = 0.14f;
+        [SerializeField] private float halfSeatedTiltAngle = 28f;
+        [SerializeField] private float pushTipRadius = 0.18f;
+        [SerializeField] private float pushInwardThreshold = 0.035f;
+        [SerializeField] private float halfSeatedPullDistance = 0.17f;
+        [SerializeField] private float seatAnimDuration = 0.085f;
 
         private FuseSlotState _state = FuseSlotState.Intact;
         private Vector3 _baseVisualLocalPos;
@@ -57,12 +67,40 @@ namespace MicroRepair.VR
         private float _snapCooldownUntil = -10f;
         private bool _extractingIntact;
 
+        private Transform _clipTop;
+        private Transform _clipBottom;
+        private bool _halfSeatedTopEnd;
+        private float _currentTiltAngle;
+        private float _halfSeatedEnteredTime = -10f;
+        private float _stateChangeCooldownUntil = -10f;
+        private VRFuseItem _dwellCandidate;
+        private float _dwellTimer;
+        private bool _dwellSeatTopEnd;
+        private bool _isAnimatingHalfSeat;
+        private Vector3 _animStartPos;
+        private Quaternion _animStartRot;
+        private float _animTimer;
+        private bool _isAnimatingClickIn;
+        private float _clickInStartAngle;
+        private bool _wasGrabbedWhileHalfSeated;
+        private Vector3 _grabStartHandPos;
+        private Grabber[] _cachedGrabbers;
+        private VRFuseItem[] _cachedFuses;
+        private readonly System.Collections.Generic.Dictionary<int, float> _handPushEntryZ = new System.Collections.Generic.Dictionary<int, float>();
+        private Renderer _ghostRenderer;
+        private Color _ghostBaseColor;
+        private bool _ghostHighlighted;
+
         public string SlotLabel => slotLabel;
         public int RequiredAmps => requiredAmps;
         public FuseSlotState State => _state;
         public bool IsDiagnosed { get; private set; }
         public int InstalledWrongAmps { get; private set; }
         public bool IsRepaired => _state == FuseSlotState.Intact || _state == FuseSlotState.Repaired;
+        public bool IsHalfSeated => _state == FuseSlotState.HalfSeated;
+        public bool HalfSeatedTopEnd => _halfSeatedTopEnd;
+        public VRFuseItem InstalledItem => _installedItem;
+        public Vector3 ProtrudingEndWorldPosition => GetProtrudingEndWorldPosition();
         public Vector3 ProbeContactPosition => probeContact != null ? probeContact.position : transform.position;
         public VRFuseItem IntactRemovableFuse => intactRemovableFuse;
 
@@ -81,6 +119,20 @@ namespace MicroRepair.VR
         private void Awake()
         {
             if (fuseVisual != null) _baseVisualLocalPos = fuseVisual.localPosition;
+            _clipTop = transform.Find("Clip_Top");
+            _clipBottom = transform.Find("Clip_Bottom");
+            if (emptyGhostVisual != null)
+            {
+                _ghostRenderer = emptyGhostVisual.GetComponent<Renderer>();
+                if (_ghostRenderer != null && _ghostRenderer.sharedMaterial != null)
+                {
+                    _ghostBaseColor = _ghostRenderer.sharedMaterial.color;
+                }
+            }
+            if (replacementSnapZone != null)
+            {
+                replacementSnapZone.enabled = false;
+            }
         }
 
         private void OnEnable()
@@ -106,6 +158,8 @@ namespace MicroRepair.VR
 
         private void Update()
         {
+            UpdateSeatAnimations();
+
             if (_state == FuseSlotState.Intact ||
                 _state == FuseSlotState.BlownSeated ||
                 _state == FuseSlotState.BlownWigglingX ||
@@ -116,11 +170,27 @@ namespace MicroRepair.VR
             }
             else if (_state == FuseSlotState.Empty)
             {
-                UpdateProximityAutoSnap();
+                UpdateClipInsertion();
+            }
+            else if (_state == FuseSlotState.HalfSeated)
+            {
+                UpdateHalfSeatedInteraction();
             }
             else if (_state == FuseSlotState.ReplacedWrong || _state == FuseSlotState.Repaired)
             {
+                if (Time.unscaledTime < _stateChangeCooldownUntil || _isAnimatingClickIn) return;
                 UpdateSeatedFuseRemoval();
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (_state == FuseSlotState.HalfSeated &&
+                _installedItem != null &&
+                _wasGrabbedWhileHalfSeated &&
+                !_isAnimatingHalfSeat)
+            {
+                ApplyHingedPose(_installedItem, _halfSeatedTopEnd, _currentTiltAngle);
             }
         }
 
@@ -180,6 +250,15 @@ namespace MicroRepair.VR
             _lastPcDirSign = 0;
             _hasVrSample = false;
             _extractingIntact = !blown;
+            _isAnimatingHalfSeat = false;
+            _isAnimatingClickIn = false;
+            _dwellCandidate = null;
+            _dwellTimer = 0f;
+            _handPushEntryZ.Clear();
+            _wasGrabbedWhileHalfSeated = false;
+            _currentTiltAngle = 0f;
+            _halfSeatedTopEnd = false;
+            SetGhostHighlight(false);
 
             _state = blown ? FuseSlotState.BlownSeated : FuseSlotState.Intact;
             if (fuseVisual != null)
@@ -259,8 +338,56 @@ namespace MicroRepair.VR
                 return false;
             }
 
-            SnapFuseDirect(fuse);
+            EnterHalfSeated(fuse, false, instant: true);
+            CompleteFullSeat(ControllerHand.None, instant: true);
             return _state == FuseSlotState.Repaired || _state == FuseSlotState.ReplacedWrong;
+        }
+
+        public bool ForceHalfSeatForTest(VRFuseItem fuse, bool seatTopEnd = false)
+        {
+            if (fuse == null) return false;
+            if (_state != FuseSlotState.Empty) return false;
+
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr != null && !mgr.IsPowerCut)
+            {
+                Vector3 pos = replacementSnapZone != null ? replacementSnapZone.transform.position : ProbeContactPosition;
+                mgr.BlockIfLivePower(fuse.Grabbable, pos);
+                return false;
+            }
+
+            EnterHalfSeated(fuse, seatTopEnd, instant: true);
+            return _state == FuseSlotState.HalfSeated;
+        }
+
+        public bool ForceClickInHalfSeatedForTest()
+        {
+            if (_state != FuseSlotState.HalfSeated || _installedItem == null) return false;
+
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr != null && !mgr.IsPowerCut)
+            {
+                mgr.TriggerElectricShock(ControllerHand.None, GetProtrudingEndWorldPosition());
+                return false;
+            }
+
+            CompleteFullSeat(ControllerHand.None, instant: true);
+            return _state == FuseSlotState.Repaired || _state == FuseSlotState.ReplacedWrong;
+        }
+
+        public bool ForceReleaseHalfSeatedForTest()
+        {
+            if (_state != FuseSlotState.HalfSeated) return false;
+
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr != null && !mgr.IsPowerCut)
+            {
+                mgr.TriggerElectricShock(ControllerHand.None, GetProtrudingEndWorldPosition());
+                return false;
+            }
+
+            ReleaseSeatedFuse(pushForward: true);
+            return _state == FuseSlotState.Empty;
         }
 
         public void BlowUnderRatedFuse()
@@ -523,36 +650,615 @@ namespace MicroRepair.VR
             PCRepairGameManager.Instance?.NotifyRepairProgress(msg);
         }
 
-        private void UpdateProximityAutoSnap()
+        private void UpdateSeatAnimations()
         {
-            if (Time.unscaledTime < _snapCooldownUntil) return;
-
-            Vector3 anchorPos = replacementSnapZone != null ? replacementSnapZone.transform.position : ProbeContactPosition;
-            VRFuseItem[] items = FindObjectsByType<VRFuseItem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-            for (int i = 0; i < items.Length; i++)
+            if (_installedItem == null)
             {
-                VRFuseItem fuse = items[i];
-                if (fuse == null || fuse.IsSeatedInSlot) continue;
+                _isAnimatingHalfSeat = false;
+                _isAnimatingClickIn = false;
+                return;
+            }
+
+            Transform anchor = replacementSnapZone != null ? replacementSnapZone.transform : transform;
+            float dur = Mathf.Max(0.01f, seatAnimDuration);
+
+            if (_isAnimatingHalfSeat)
+            {
+                _animTimer += Time.deltaTime;
+                float t = Mathf.Clamp01(_animTimer / dur);
+                float eased = 1f - (1f - t) * (1f - t);
+                ComputeHingedPose(_installedItem, _halfSeatedTopEnd, halfSeatedTiltAngle, out Vector3 targetPos, out Quaternion targetRot);
+                _installedItem.transform.position = Vector3.Lerp(_animStartPos, targetPos, eased);
+                _installedItem.transform.rotation = Quaternion.Slerp(_animStartRot, targetRot, eased);
+                if (t >= 1f)
+                {
+                    _isAnimatingHalfSeat = false;
+                    _currentTiltAngle = halfSeatedTiltAngle;
+                }
+            }
+            else if (_isAnimatingClickIn)
+            {
+                _animTimer += Time.deltaTime;
+                float t = Mathf.Clamp01(_animTimer / dur);
+                float eased = t * t * (3f - 2f * t);
+                _currentTiltAngle = Mathf.Lerp(_clickInStartAngle, 0f, eased);
+                ApplyHingedPose(_installedItem, _halfSeatedTopEnd, _currentTiltAngle);
+                if (t >= 1f)
+                {
+                    _isAnimatingClickIn = false;
+                    _currentTiltAngle = 0f;
+                    _installedItem.transform.position = anchor.position;
+                    _installedItem.transform.rotation = anchor.rotation;
+                }
+            }
+        }
+
+        private void ComputeHingedPose(VRFuseItem fuse, bool seatTopEnd, float tiltDeg, out Vector3 pos, out Quaternion rot)
+        {
+            Transform anchor = replacementSnapZone != null ? replacementSnapZone.transform : transform;
+            float pivotOffset = fuse.CapHalfSpan + 0.03f;
+            if (!seatTopEnd)
+            {
+                Vector3 pivotWorld = anchor.position - anchor.up * pivotOffset;
+                rot = anchor.rotation * Quaternion.AngleAxis(tiltDeg, Vector3.right);
+                Vector3 hingedUp = rot * Vector3.up;
+                pos = pivotWorld + hingedUp * pivotOffset;
+            }
+            else
+            {
+                Vector3 pivotWorld = anchor.position + anchor.up * pivotOffset;
+                rot = anchor.rotation * Quaternion.AngleAxis(-tiltDeg, Vector3.right);
+                Vector3 hingedUp = rot * Vector3.up;
+                pos = pivotWorld - hingedUp * pivotOffset;
+            }
+        }
+
+        private void ApplyHingedPose(VRFuseItem fuse, bool seatTopEnd, float tiltDeg)
+        {
+            if (fuse == null) return;
+            ComputeHingedPose(fuse, seatTopEnd, tiltDeg, out Vector3 pos, out Quaternion rot);
+            fuse.transform.position = pos;
+            fuse.transform.rotation = rot;
+        }
+
+        private Vector3 GetProtrudingEndWorldPosition()
+        {
+            if (_installedItem == null) return ProbeContactPosition;
+            ComputeHingedPose(_installedItem, _halfSeatedTopEnd, _currentTiltAngle, out Vector3 pos, out Quaternion rot);
+            Vector3 hingedUp = rot * Vector3.up;
+            return _halfSeatedTopEnd
+                ? (pos - hingedUp * _installedItem.CapHalfSpan)
+                : (pos + hingedUp * _installedItem.CapHalfSpan);
+        }
+
+        private void SetGhostHighlight(bool highlight)
+        {
+            if (_ghostHighlighted == highlight) return;
+            _ghostHighlighted = highlight;
+            if (_ghostRenderer == null) return;
+            Material mat = Application.isPlaying ? _ghostRenderer.material : _ghostRenderer.sharedMaterial;
+            if (mat == null) return;
+            if (highlight)
+            {
+                Color c = new Color(0.25f, 0.95f, 0.55f, Mathf.Max(_ghostBaseColor.a, 0.65f));
+                mat.color = c;
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", new Color(0.20f, 0.90f, 0.45f) * 0.8f);
+            }
+            else
+            {
+                mat.color = _ghostBaseColor;
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", _ghostBaseColor);
+                mat.SetColor("_EmissionColor", Color.black);
+            }
+        }
+
+        private void UpdateClipInsertion()
+        {
+            if (Time.unscaledTime < _snapCooldownUntil)
+            {
+                _dwellCandidate = null;
+                _dwellTimer = 0f;
+                SetGhostHighlight(false);
+                return;
+            }
+
+            Transform anchor = replacementSnapZone != null ? replacementSnapZone.transform : transform;
+            float jawZ = replacementSnapZone != null ? replacementSnapZone.transform.localPosition.z : 0.12f;
+            Vector3 topClipJaw = _clipTop != null
+                ? transform.TransformPoint(new Vector3(_clipTop.localPosition.x, _clipTop.localPosition.y, jawZ))
+                : anchor.position + anchor.up * 0.34f;
+            Vector3 botClipJaw = _clipBottom != null
+                ? transform.TransformPoint(new Vector3(_clipBottom.localPosition.x, _clipBottom.localPosition.y, jawZ))
+                : anchor.position - anchor.up * 0.34f;
+
+            float minDot = Mathf.Cos(maxInsertTiltAngle * Mathf.Deg2Rad);
+            if (_cachedFuses == null || _cachedFuses.Length == 0)
+            {
+                _cachedFuses = FindObjectsByType<VRFuseItem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            }
+
+            VRFuseItem bestCandidate = null;
+            bool bestSeatTopEnd = false;
+            bool bestHeld = false;
+            float closestBestDist = float.MaxValue;
+
+            for (int i = 0; i < _cachedFuses.Length; i++)
+            {
+                VRFuseItem fuse = _cachedFuses[i];
+                if (fuse == null || !fuse.gameObject.activeInHierarchy || fuse.IsSeatedInSlot) continue;
+
+                if (Mathf.Abs(Vector3.Dot(fuse.transform.up, anchor.up)) < minDot) continue;
+
+                float capHalf = fuse.CapHalfSpan;
+                Vector3 pos = fuse.transform.position;
+                Vector3 up = fuse.transform.up;
+                Vector3 endA = pos + up * capHalf;
+                Vector3 endB = pos - up * capHalf;
+
+                float dATop = Vector3.Distance(endA, topClipJaw);
+                float dBTop = Vector3.Distance(endB, topClipJaw);
+                float distTop = Mathf.Min(dATop, dBTop);
+                Vector3 closestTopEnd = dATop <= dBTop ? endA : endB;
+
+                float dABot = Vector3.Distance(endA, botClipJaw);
+                float dBBot = Vector3.Distance(endB, botClipJaw);
+                float distBot = Mathf.Min(dABot, dBBot);
+                Vector3 closestBotEnd = dABot <= dBBot ? endA : endB;
+
+                // Ties prefer bottom-anchored so the top sticks out naturally to press.
+                bool seatTopEnd = (distTop + 0.015f < distBot);
+                float bestDist = seatTopEnd ? distTop : distBot;
+                Vector3 closestEnd = seatTopEnd ? closestTopEnd : closestBotEnd;
 
                 bool held = fuse.Grabbable != null && fuse.Grabbable.BeingHeld;
-                float dist = Vector3.Distance(fuse.transform.position, anchorPos);
-                float threshold = held ? heldSnapRadius : proximitySnapRadius;
-                if (dist > threshold) continue;
+                float radius = held ? clipSnapRadiusHeld : clipSnapRadiusReleased;
 
-                var mgr = PCRepairGameManager.Instance;
+                Vector3 localEnd = transform.InverseTransformPoint(closestEnd);
+                if (Mathf.Abs(localEnd.z - jawZ) > maxJawPlaneZOffset) continue;
+                if (Mathf.Abs(localEnd.x) > radius) continue;
+                if (bestDist > radius) continue;
+
+                if (bestDist < closestBestDist)
+                {
+                    closestBestDist = bestDist;
+                    bestCandidate = fuse;
+                    bestSeatTopEnd = seatTopEnd;
+                    bestHeld = held;
+                }
+            }
+
+            SetGhostHighlight(bestCandidate != null);
+
+            if (bestCandidate == null)
+            {
+                _dwellCandidate = null;
+                _dwellTimer = 0f;
+                return;
+            }
+
+            if (bestHeld)
+            {
+                if (_dwellCandidate != bestCandidate || _dwellSeatTopEnd != bestSeatTopEnd)
+                {
+                    _dwellCandidate = bestCandidate;
+                    _dwellSeatTopEnd = bestSeatTopEnd;
+                    _dwellTimer = 0f;
+                }
+                _dwellTimer += Time.deltaTime;
+                if (_dwellTimer < heldInsertDwellSeconds) return;
+            }
+            else
+            {
+                _dwellCandidate = null;
+                _dwellTimer = 0f;
+            }
+
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr != null && !mgr.IsPowerCut)
+            {
+                if (Time.unscaledTime - _lastWarnTime > 0.9f)
+                {
+                    _lastWarnTime = Time.unscaledTime;
+                    mgr.BlockIfLivePower(bestCandidate.Grabbable, anchor.position);
+                }
+                return;
+            }
+
+            EnterHalfSeated(bestCandidate, bestSeatTopEnd, instant: false);
+        }
+
+        private void EnterHalfSeated(VRFuseItem fuse, bool seatTopEnd, bool instant)
+        {
+            if (fuse == null) return;
+            if (fuse.Grabbable != null && fuse.Grabbable.BeingHeld)
+            {
+                fuse.Grabbable.DropItem(false, true);
+            }
+
+            Transform anchor = replacementSnapZone != null ? replacementSnapZone.transform : transform;
+            Vector3 startPos = fuse.transform.position;
+            Quaternion startRot = fuse.transform.rotation;
+
+            fuse.IsSeatedInSlot = true;
+            fuse.transform.SetParent(anchor, true);
+
+            if (fuse.Grabbable != null)
+            {
+                fuse.Grabbable.enabled = true;
+                fuse.Grabbable.CanBeSnappedToSnapZone = false;
+            }
+
+            var rb = fuse.GetComponent<Rigidbody>();
+            if (rb != null)
+            {
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                rb.isKinematic = false;
+                rb.useGravity = false;
+                rb.constraints = RigidbodyConstraints.FreezeAll;
+            }
+
+            _installedItem = fuse;
+            _halfSeatedTopEnd = seatTopEnd;
+            _currentTiltAngle = halfSeatedTiltAngle;
+            _state = FuseSlotState.HalfSeated;
+            _halfSeatedEnteredTime = Time.unscaledTime;
+            _dwellCandidate = null;
+            _dwellTimer = 0f;
+            _wasGrabbedWhileHalfSeated = false;
+            _handPushEntryZ.Clear();
+            _isAnimatingClickIn = false;
+            SetGhostHighlight(false);
+
+            if (instant)
+            {
+                _isAnimatingHalfSeat = false;
+                ApplyHingedPose(fuse, seatTopEnd, halfSeatedTiltAngle);
+            }
+            else
+            {
+                _isAnimatingHalfSeat = true;
+                _animStartPos = startPos;
+                _animStartRot = startRot;
+                _animTimer = 0f;
+            }
+
+            ProceduralAudio.Instance.PlayClick();
+            VRHaptics.PulseBoth(0.35f, 0.25f, 0.05f);
+            RefreshVisuals();
+
+            string endLabel = seatTopEnd ? "верхний" : "нижний";
+            PCRepairGameManager.Instance?.NotifyRepairProgress(
+                $"Вставлен {endLabel} край в {slotLabel} — дожми второй край до щелчка!");
+        }
+
+        private void UpdateHalfSeatedInteraction()
+        {
+            if (_installedItem == null)
+            {
+                _state = FuseSlotState.Empty;
+                _wasGrabbedWhileHalfSeated = false;
+                _handPushEntryZ.Clear();
+                RefreshVisuals();
+                return;
+            }
+
+            Transform anchor = replacementSnapZone != null ? replacementSnapZone.transform : transform;
+            bool vrGrabbed = _installedItem.Grabbable != null && _installedItem.Grabbable.BeingHeld;
+            var mgr = PCRepairGameManager.Instance;
+
+            if (vrGrabbed)
+            {
+                Grabber g = _installedItem.Grabbable.GetPrimaryGrabber();
+                if (g == null) return;
+
                 if (mgr != null && !mgr.IsPowerCut)
                 {
                     if (Time.unscaledTime - _lastWarnTime > 0.9f)
                     {
                         _lastWarnTime = Time.unscaledTime;
-                        mgr.BlockIfLivePower(fuse.Grabbable, anchorPos);
+                        mgr.BlockIfLivePower(_installedItem.Grabbable, GetProtrudingEndWorldPosition());
                     }
+                    ApplyHingedPose(_installedItem, _halfSeatedTopEnd, halfSeatedTiltAngle);
                     return;
                 }
 
-                SnapFuseDirect(fuse);
+                if (!_wasGrabbedWhileHalfSeated)
+                {
+                    _wasGrabbedWhileHalfSeated = true;
+                    _grabStartHandPos = g.transform.position;
+                    return;
+                }
+
+                Vector3 delta = g.transform.position - _grabStartHandPos;
+                float inward = Vector3.Dot(delta, -anchor.forward);
+                float pullDist = delta.magnitude;
+
+                if (inward >= 0.055f)
+                {
+                    CompleteFullSeat(VRHaptics.GetHoldingHand(_installedItem.Grabbable), instant: false);
+                    return;
+                }
+                if (pullDist >= halfSeatedPullDistance)
+                {
+                    ReleaseHalfSeatedToHand();
+                    return;
+                }
+
+                _currentTiltAngle = Mathf.Lerp(halfSeatedTiltAngle, 12f, Mathf.Clamp01(inward / 0.055f));
                 return;
             }
+
+            if (_wasGrabbedWhileHalfSeated)
+            {
+                _wasGrabbedWhileHalfSeated = false;
+                _currentTiltAngle = halfSeatedTiltAngle;
+                if (!_isAnimatingHalfSeat)
+                {
+                    ApplyHingedPose(_installedItem, _halfSeatedTopEnd, _currentTiltAngle);
+                }
+            }
+
+            // VR hand push/tap on the protruding opposite end (debounced after Stage 1)
+            if (!_isAnimatingHalfSeat && Time.unscaledTime - _halfSeatedEnteredTime >= 0.25f)
+            {
+                if (_cachedGrabbers == null || _cachedGrabbers.Length == 0)
+                {
+                    _cachedGrabbers = FindObjectsByType<Grabber>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                }
+
+                Vector3 tipWorld = GetProtrudingEndWorldPosition();
+                float tipLocalZ = anchor.InverseTransformPoint(tipWorld).z;
+                float targetTilt = halfSeatedTiltAngle;
+
+                for (int i = 0; i < _cachedGrabbers.Length; i++)
+                {
+                    Grabber g = _cachedGrabbers[i];
+                    if (g == null || !g.gameObject.activeInHierarchy) continue;
+                    if (g.HeldGrabbable == _installedItem.Grabbable) continue;
+
+                    int id = g.GetInstanceID();
+                    float dist = Vector3.Distance(g.transform.position, tipWorld);
+                    if (dist <= pushTipRadius)
+                    {
+                        float handLocalZ = anchor.InverseTransformPoint(g.transform.position).z;
+                        if (!_handPushEntryZ.ContainsKey(id))
+                        {
+                            _handPushEntryZ[id] = Mathf.Max(handLocalZ, tipLocalZ);
+                        }
+                        float pressedIn = _handPushEntryZ[id] - handLocalZ;
+                        bool triggerDown = IsGrabberTriggerDown(g);
+
+                        float frac = Mathf.Clamp01(pressedIn / Mathf.Max(0.005f, pushInwardThreshold));
+                        targetTilt = Mathf.Min(targetTilt, Mathf.Lerp(halfSeatedTiltAngle, 12f, frac));
+
+                        if (pressedIn >= pushInwardThreshold || triggerDown)
+                        {
+                            if (mgr != null && !mgr.IsPowerCut)
+                            {
+                                if (Time.unscaledTime - _lastWarnTime > 0.9f)
+                                {
+                                    _lastWarnTime = Time.unscaledTime;
+                                    mgr.TriggerElectricShock(g.HandSide, tipWorld);
+                                }
+                                return;
+                            }
+                            CompleteFullSeat(g.HandSide, instant: false);
+                            return;
+                        }
+                    }
+                    else if (dist > pushTipRadius + 0.04f)
+                    {
+                        _handPushEntryZ.Remove(id);
+                    }
+                }
+
+                if (Mathf.Abs(_currentTiltAngle - targetTilt) > 0.05f)
+                {
+                    _currentTiltAngle = Mathf.Lerp(_currentTiltAngle, targetTilt, Mathf.Clamp01(Time.deltaTime * 18f));
+                    ApplyHingedPose(_installedItem, _halfSeatedTopEnd, _currentTiltAngle);
+                }
+            }
+
+            // PC fallback: look at protruding end or slot and press E / Left Click to click in, or Space to pull back out
+            if (Camera.main != null && Time.unscaledTime - _halfSeatedEnteredTime >= 0.15f)
+            {
+                Vector3 camPos = Camera.main.transform.position;
+                Vector3 camFwd = Camera.main.transform.forward;
+                Vector3 tipWorld = GetProtrudingEndWorldPosition();
+                float dist = Mathf.Min(Vector3.Distance(camPos, tipWorld), Vector3.Distance(camPos, ProbeContactPosition));
+                float dotTip = Vector3.Dot(camFwd, (tipWorld - camPos).normalized);
+                float dotSlot = Vector3.Dot(camFwd, (ProbeContactPosition - camPos).normalized);
+                float bestDot = Mathf.Max(dotTip, dotSlot);
+
+                if (dist <= pcOperateRadius && bestDot > 0.60f)
+                {
+                    bool clickInViaKey = WasOperateKeyDownThisFrame();
+                    bool clickInViaMouse = !clickInViaKey &&
+                                           dist <= 2.2f &&
+                                           bestDot > 0.78f &&
+                                           !AnyGrabberHoldingItem() &&
+                                           WasPrimaryClickDownThisFrame();
+
+                    if (clickInViaKey || clickInViaMouse)
+                    {
+                        if (mgr != null && !mgr.IsPowerCut)
+                        {
+                            mgr.TriggerElectricShock(ControllerHand.None, tipWorld);
+                            return;
+                        }
+                        CompleteFullSeat(ControllerHand.None, instant: false);
+                        return;
+                    }
+
+                    if (WasPullKeyPressed())
+                    {
+                        if (mgr != null && !mgr.IsPowerCut)
+                        {
+                            mgr.TriggerElectricShock(ControllerHand.None, tipWorld);
+                            return;
+                        }
+                        ReleaseSeatedFuse(pushForward: true);
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void ReleaseHalfSeatedToHand()
+        {
+            if (_installedItem != null)
+            {
+                _installedItem.IsSeatedInSlot = false;
+                _installedItem.transform.SetParent(null, true);
+                if (_installedItem.Grabbable != null)
+                {
+                    _installedItem.Grabbable.UpdateOriginalParent(null);
+                    _installedItem.Grabbable.enabled = true;
+                    _installedItem.Grabbable.CanBeSnappedToSnapZone = true;
+                }
+                var rb = _installedItem.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.constraints = RigidbodyConstraints.None;
+                    rb.isKinematic = false;
+                    rb.useGravity = true;
+                }
+                _installedItem = null;
+            }
+
+            _isAnimatingHalfSeat = false;
+            _isAnimatingClickIn = false;
+            _wasGrabbedWhileHalfSeated = false;
+            _handPushEntryZ.Clear();
+            _currentTiltAngle = 0f;
+            _state = FuseSlotState.Empty;
+            _snapCooldownUntil = Time.unscaledTime + 0.85f;
+            ProceduralAudio.Instance.PlayClick();
+            RefreshVisuals();
+            PCRepairGameManager.Instance?.NotifyRepairProgress($"Предохранитель вынут из слота {slotLabel}.");
+        }
+
+        private void CompleteFullSeat(ControllerHand hand, bool instant)
+        {
+            if (_installedItem == null) return;
+            VRFuseItem fuse = _installedItem;
+            if (fuse.Grabbable != null && fuse.Grabbable.BeingHeld)
+            {
+                fuse.Grabbable.DropItem(false, true);
+            }
+
+            Transform anchor = replacementSnapZone != null ? replacementSnapZone.transform : transform;
+            fuse.IsSeatedInSlot = true;
+            fuse.transform.SetParent(anchor, true);
+
+            if (fuse.Grabbable != null)
+            {
+                fuse.Grabbable.enabled = true;
+                fuse.Grabbable.CanBeSnappedToSnapZone = false;
+            }
+
+            var rb = fuse.GetComponent<Rigidbody>();
+            if (rb != null)
+            {
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                rb.isKinematic = false;
+                rb.useGravity = false;
+                rb.constraints = RigidbodyConstraints.FreezeAll;
+            }
+
+            _isAnimatingHalfSeat = false;
+            _wasGrabbedWhileHalfSeated = false;
+            _handPushEntryZ.Clear();
+            _stateChangeCooldownUntil = Time.unscaledTime + 0.35f;
+
+            if (instant)
+            {
+                _isAnimatingClickIn = false;
+                _currentTiltAngle = 0f;
+                fuse.transform.position = anchor.position;
+                fuse.transform.rotation = anchor.rotation;
+            }
+            else
+            {
+                _isAnimatingClickIn = true;
+                _clickInStartAngle = _currentTiltAngle;
+                _animTimer = 0f;
+            }
+
+            var mgr = PCRepairGameManager.Instance;
+            if (fuse.IsBlown)
+            {
+                _state = FuseSlotState.ReplacedWrong;
+                InstalledWrongAmps = 0;
+                ProceduralAudio.Instance.PlayRatchet();
+                PulseClickIn(hand, 0.55f, 0.40f, 0.08f);
+                RefreshVisuals();
+                mgr?.NotifyRepairProgress(
+                    $"Вставлен сгоревший предохранитель! На слоте {slotLabel} нужен исправный {requiredAmps}A.", true);
+            }
+            else if (fuse.NominalAmps == requiredAmps)
+            {
+                _state = FuseSlotState.Repaired;
+                InstalledWrongAmps = 0;
+                ProceduralAudio.Instance.PlayRatchet();
+                ProceduralAudio.Instance.PlaySuccess();
+                PulseClickIn(hand, 0.85f, 0.70f, 0.12f);
+                RefreshVisuals();
+                mgr?.NotifyRepairProgress($"Предохранитель {requiredAmps}A защёлкнут ✓");
+            }
+            else
+            {
+                _state = FuseSlotState.ReplacedWrong;
+                InstalledWrongAmps = fuse.NominalAmps;
+                ProceduralAudio.Instance.PlayRatchet();
+                PulseClickIn(hand, 0.55f, 0.40f, 0.08f);
+                RefreshVisuals();
+                mgr?.NotifyRepairProgress(
+                    $"Вставлен {fuse.NominalAmps}A — на слоте {slotLabel} нужен {requiredAmps}A!", true);
+            }
+        }
+
+        private void PulseClickIn(ControllerHand hand, float amp, float freq, float dur)
+        {
+            if (hand != ControllerHand.None)
+            {
+                VRHaptics.Pulse(hand, amp, freq, dur);
+            }
+            else
+            {
+                VRHaptics.PulseBoth(amp, freq, dur);
+            }
+        }
+
+        private bool IsGrabberTriggerDown(Grabber g)
+        {
+            if (g == null || InputBridge.Instance == null) return false;
+            if (g.HandSide == ControllerHand.Left) return InputBridge.Instance.LeftTriggerDown;
+            if (g.HandSide == ControllerHand.Right) return InputBridge.Instance.RightTriggerDown;
+            return false;
+        }
+
+        private bool AnyGrabberHoldingItem()
+        {
+            if (_cachedGrabbers == null || _cachedGrabbers.Length == 0)
+            {
+                _cachedGrabbers = FindObjectsByType<Grabber>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            }
+            for (int i = 0; i < _cachedGrabbers.Length; i++)
+            {
+                if (_cachedGrabbers[i] != null && _cachedGrabbers[i].HeldGrabbable != null) return true;
+            }
+            return false;
         }
 
         private void UpdateSeatedFuseRemoval()
@@ -610,21 +1316,30 @@ namespace MicroRepair.VR
                 }
                 if (_installedItem.Grabbable != null)
                 {
+                    _installedItem.Grabbable.UpdateOriginalParent(null);
                     _installedItem.Grabbable.enabled = true;
                     _installedItem.Grabbable.CanBeSnappedToSnapZone = true;
                 }
                 var rb = _installedItem.GetComponent<Rigidbody>();
                 if (rb != null)
                 {
+                    if (!rb.isKinematic)
+                    {
+                        rb.linearVelocity = Vector3.zero;
+                        rb.angularVelocity = Vector3.zero;
+                    }
                     rb.constraints = RigidbodyConstraints.None;
                     rb.isKinematic = false;
                     rb.useGravity = true;
-                    rb.linearVelocity = Vector3.zero;
-                    rb.angularVelocity = Vector3.zero;
                 }
                 _installedItem = null;
             }
 
+            _isAnimatingHalfSeat = false;
+            _isAnimatingClickIn = false;
+            _wasGrabbedWhileHalfSeated = false;
+            _handPushEntryZ.Clear();
+            _currentTiltAngle = 0f;
             InstalledWrongAmps = 0;
             _state = FuseSlotState.Empty;
             _snapCooldownUntil = Time.unscaledTime + 0.9f;
@@ -633,89 +1348,21 @@ namespace MicroRepair.VR
             PCRepairGameManager.Instance?.NotifyRepairProgress($"Предохранитель {slotLabel} извлечён.");
         }
 
-        private void SnapFuseDirect(VRFuseItem fuse)
-        {
-            if (fuse == null) return;
-            if (fuse.Grabbable != null && fuse.Grabbable.BeingHeld)
-            {
-                fuse.Grabbable.DropItem(false, true);
-            }
-
-            Transform anchor = replacementSnapZone != null ? replacementSnapZone.transform : transform;
-            fuse.IsSeatedInSlot = true;
-            fuse.transform.SetParent(anchor, true);
-            fuse.transform.position = anchor.position;
-            fuse.transform.rotation = anchor.rotation;
-
-            if (fuse.Grabbable != null)
-            {
-                fuse.Grabbable.enabled = true;
-                fuse.Grabbable.CanBeSnappedToSnapZone = false;
-            }
-
-            var rb = fuse.GetComponent<Rigidbody>();
-            if (rb != null)
-            {
-                rb.isKinematic = false;
-                rb.useGravity = false;
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-                rb.constraints = RigidbodyConstraints.FreezeAll;
-            }
-
-            _installedItem = fuse;
-            var mgr = PCRepairGameManager.Instance;
-
-            if (fuse.IsBlown)
-            {
-                _state = FuseSlotState.ReplacedWrong;
-                InstalledWrongAmps = 0;
-                ProceduralAudio.Instance.PlayClick();
-                VRHaptics.PulseBoth(0.45f, 0.35f, 0.08f);
-                RefreshVisuals();
-                mgr?.NotifyRepairProgress(
-                    $"Вставлен сгоревший предохранитель! На слоте {slotLabel} нужен исправный {requiredAmps}A.", true);
-            }
-            else if (fuse.NominalAmps == requiredAmps)
-            {
-                _state = FuseSlotState.Repaired;
-                InstalledWrongAmps = 0;
-                ProceduralAudio.Instance.PlaySuccess();
-                VRHaptics.PulseBoth(0.8f, 0.65f, 0.14f);
-                RefreshVisuals();
-                mgr?.NotifyRepairProgress($"Предохранитель {requiredAmps}A установлен ✓");
-            }
-            else
-            {
-                _state = FuseSlotState.ReplacedWrong;
-                InstalledWrongAmps = fuse.NominalAmps;
-                ProceduralAudio.Instance.PlayClick();
-                VRHaptics.PulseBoth(0.45f, 0.35f, 0.08f);
-                RefreshVisuals();
-                mgr?.NotifyRepairProgress(
-                    $"Вставлен {fuse.NominalAmps}A — на слоте {slotLabel} нужен {requiredAmps}A!", true);
-            }
-        }
-
         private void HandleReplacementSnapped(Grabbable snapped)
         {
+            replacementSnapZone?.ReleaseAll();
             if (_state != FuseSlotState.Empty) return;
             VRFuseItem fuse = snapped != null ? snapped.GetComponent<VRFuseItem>() : null;
-            if (fuse == null)
-            {
-                replacementSnapZone?.ReleaseAll();
-                return;
-            }
+            if (fuse == null) return;
 
             var mgr = PCRepairGameManager.Instance;
             if (mgr != null && !mgr.IsPowerCut)
             {
-                replacementSnapZone?.ReleaseAll();
                 mgr.BlockIfLivePower(snapped, replacementSnapZone != null ? replacementSnapZone.transform.position : transform.position);
                 return;
             }
 
-            SnapFuseDirect(fuse);
+            EnterHalfSeated(fuse, false, instant: false);
         }
 
         private bool IsPcOperatingThisSlot()
@@ -764,6 +1411,10 @@ namespace MicroRepair.VR
                     case FuseSlotState.Empty:
                         progressLabel.text = $"{slotLabel}: ПУСТО\nПоднеси пред {requiredAmps}A";
                         break;
+                    case FuseSlotState.HalfSeated:
+                        string side = _halfSeatedTopEnd ? "нижний" : "верхний";
+                        progressLabel.text = $"{slotLabel}: ПОЧТИ ВСТАВЛЕН\nДожми {side} край [E/ЛКМ]";
+                        break;
                     case FuseSlotState.ReplacedWrong:
                         progressLabel.text = $"{slotLabel}: {InstalledWrongAmps}A (!)\nНужен {requiredAmps}A [E вынуть]";
                         break;
@@ -783,7 +1434,7 @@ namespace MicroRepair.VR
                     {
                         c = new Color(0.15f, 0.95f, 0.40f);
                     }
-                    else if (_state == FuseSlotState.ReplacedWrong || _state == FuseSlotState.Empty)
+                    else if (_state == FuseSlotState.HalfSeated || _state == FuseSlotState.ReplacedWrong || _state == FuseSlotState.Empty)
                     {
                         c = new Color(1.0f, 0.65f, 0.10f);
                     }
@@ -824,6 +1475,21 @@ namespace MicroRepair.VR
 #endif
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (Input.GetKeyDown(KeyCode.E)) return true;
+#endif
+            return false;
+        }
+
+        private static bool WasPrimaryClickDownThisFrame()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Mouse.current != null &&
+                UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame)
+            {
+                return true;
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetMouseButtonDown(0)) return true;
 #endif
             return false;
         }

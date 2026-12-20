@@ -85,6 +85,11 @@ namespace MicroRepair.VR
                 }
             }
 
+            if (toggleMountPressed && !_wasSmallDarkMode && !_isShoulderMounted)
+            {
+                toggleMountPressed = false;
+            }
+
             if (toggleMountPressed && Time.unscaledTime - _lastToggleTime > 0.18f)
             {
                 _lastToggleTime = Time.unscaledTime;
@@ -164,6 +169,10 @@ namespace MicroRepair.VR
             if (!_isShoulderMounted) return;
             _isShoulderMounted = false;
             transform.SetParent(_defaultParent, true);
+            if (grabbable != null)
+            {
+                grabbable.UpdateOriginalParent(_defaultParent);
+            }
             if (!keepKinematics && rb != null && (grabbable == null || !grabbable.BeingHeld))
             {
                 rb.isKinematic = false;

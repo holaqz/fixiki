@@ -83,28 +83,44 @@ namespace MicroRepair.VR
             {
                 TrackedItem item = _tracked[i];
                 Grabbable g = item.grabbable;
-                if (g == null || !g.gameObject.activeInHierarchy || g.BeingHeld) continue;
+                if (g == null || !g.gameObject.activeInHierarchy || !g.enabled || g.BeingHeld) continue;
 
-                if (g.transform.position.y >= fallThresholdY) continue;
+                var fuse = g.GetComponent<VRFuseItem>();
+                if (fuse != null && fuse.IsSeatedInSlot) continue;
 
-                if (item.startParent != null && item.startParent.gameObject.activeInHierarchy)
-                {
-                    g.transform.SetParent(item.startParent, true);
-                }
-                else
-                {
-                    g.transform.SetParent(null, true);
-                }
+                var flag = g.GetComponent<VRTeleportBeaconFlag>();
+                if (flag != null && (flag.IsPlanted || flag.IsLockedByTeleport)) continue;
 
+                Vector3 p = g.transform.position;
+                bool fellBelow = p.y < fallThresholdY;
+                bool inGiantBounds = p.x >= -30f && p.x <= 48f && p.z >= -48f && p.z <= 38f;
+                bool inWorkshopBounds = p.x >= 134f && p.x <= 166f && p.z >= -18f && p.z <= 18f;
+                if (!fellBelow && (inGiantBounds || inWorkshopBounds)) continue;
+
+                Transform targetParent = (item.startParent != null && item.startParent.gameObject.activeInHierarchy)
+                    ? item.startParent
+                    : null;
+
+                g.transform.SetParent(targetParent, true);
+                g.UpdateOriginalParent(targetParent);
                 g.transform.SetPositionAndRotation(item.startPos, item.startRot);
 
-                if (item.rigidbody != null && !item.rigidbody.isKinematic)
+                if (item.rigidbody != null)
                 {
-                    item.rigidbody.linearVelocity = Vector3.zero;
-                    item.rigidbody.angularVelocity = Vector3.zero;
+                    if (!item.rigidbody.isKinematic)
+                    {
+                        item.rigidbody.linearVelocity = Vector3.zero;
+                        item.rigidbody.angularVelocity = Vector3.zero;
+                    }
+                    item.rigidbody.constraints = RigidbodyConstraints.None;
+                    item.rigidbody.isKinematic = false;
+                    item.rigidbody.useGravity = true;
                 }
 
-                ProceduralAudio.Instance.PlayClick();
+                if (ProceduralAudio.HasInstance)
+                {
+                    ProceduralAudio.Instance.PlayClick();
+                }
                 recovered++;
             }
 

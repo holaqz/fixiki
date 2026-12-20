@@ -5,6 +5,7 @@ namespace MicroRepair
     public class ProceduralAudio : MonoBehaviour
     {
         private static ProceduralAudio _instance;
+        public static bool HasInstance => _instance != null;
         public static ProceduralAudio Instance
         {
             get
@@ -25,6 +26,8 @@ namespace MicroRepair
         private AudioSource _oneShotSource;
         private AudioSource _loopSource;
         private AudioSource _fanHumSource;
+        private bool _vacuumLoopActive;
+        private bool _solderLoopActive;
 
         private AudioClip _vacuumClip;
         private AudioClip _solderClip;
@@ -37,6 +40,8 @@ namespace MicroRepair
         private AudioClip _grappleClip;
         private AudioClip _bootBeepClip;
         private AudioClip _fanHumClip;
+        private AudioClip _capPopClip;
+        private AudioClip _tapeWrapClip;
 
         private void Awake()
         {
@@ -69,6 +74,16 @@ namespace MicroRepair
             _grappleClip = CreateGrappleShootClip("GrappleShoot", 0.18f);
             _bootBeepClip = CreateToneClip("BootPostBeep", 1000f, 0.14f);
             _fanHumClip = CreateFanHumClip("FanHum", 1.0f);
+            _capPopClip = CreateCapacitorPopClip("CapacitorPop", 0.90f);
+            _tapeWrapClip = CreateTapeWrapClip("TapeWrap", 0.075f);
+        }
+
+        private void OnDestroy()
+        {
+            if (_instance == this)
+            {
+                _instance = null;
+            }
         }
 
         public void PlayClick()
@@ -119,6 +134,18 @@ namespace MicroRepair
                 _oneShotSource.PlayOneShot(_bootBeepClip, 0.26f);
         }
 
+        public void PlayCapacitorPop()
+        {
+            if (_oneShotSource != null && _capPopClip != null)
+                _oneShotSource.PlayOneShot(_capPopClip, 0.42f);
+        }
+
+        public void PlayTapeWrap()
+        {
+            if (_oneShotSource != null && _tapeWrapClip != null)
+                _oneShotSource.PlayOneShot(_tapeWrapClip, 0.24f);
+        }
+
         public void SetFanHum(bool active)
         {
             if (_fanHumSource == null) return;
@@ -143,15 +170,19 @@ namespace MicroRepair
         {
             if (_loopSource == null) return;
 
-            if (!active)
+            if (isVacuum) _vacuumLoopActive = active;
+            else _solderLoopActive = active;
+
+            if (!_vacuumLoopActive && !_solderLoopActive)
             {
                 if (_loopSource.isPlaying)
                     _loopSource.Stop();
                 return;
             }
 
-            AudioClip targetClip = isVacuum ? _vacuumClip : _solderClip;
-            float targetVolume = isVacuum ? 0.175f : 0.225f;
+            bool useVacuum = active ? isVacuum : _vacuumLoopActive;
+            AudioClip targetClip = useVacuum ? _vacuumClip : _solderClip;
+            float targetVolume = useVacuum ? 0.175f : 0.225f;
 
             _loopSource.volume = targetVolume;
             if (_loopSource.clip != targetClip || !_loopSource.isPlaying)
@@ -383,6 +414,59 @@ namespace MicroRepair
                 // Gentle loop-safe fade at very start/end edges
                 float edge = Mathf.Clamp01(Mathf.Min(i, samplesCount - 1 - i) / 400f);
                 samples[i] = (last + hum) * edge * 0.55f;
+            }
+
+            AudioClip clip = AudioClip.Create(name, samplesCount, 1, sampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private AudioClip CreateCapacitorPopClip(string name, float duration)
+        {
+            int sampleRate = 44100;
+            int samplesCount = (int)(sampleRate * duration);
+            float[] samples = new float[samplesCount];
+
+            float hissLast = 0f;
+            for (int i = 0; i < samplesCount; i++)
+            {
+                float t = (float)i / sampleRate;
+                float bangEnv = Mathf.Exp(-t * 28f);
+                float popFreq = Mathf.Lerp(210f, 52f, Mathf.Clamp01(t * 9f));
+                float bang = Mathf.Sin(2f * Mathf.PI * popFreq * t) * bangEnv * 0.95f;
+
+                float snapEnv = Mathf.Exp(-t * 110f);
+                float snap = (Random.value * 2f - 1f) * snapEnv * 0.85f;
+
+                float hissEnv = Mathf.Clamp01((t - 0.02f) * 35f) * Mathf.Pow(Mathf.Clamp01(1f - t / duration), 1.7f);
+                float white = (Random.value * 2f - 1f);
+                hissLast = Mathf.Lerp(hissLast, white, 0.24f);
+                float hiss = hissLast * hissEnv * 0.45f;
+
+                samples[i] = Mathf.Clamp(bang + snap + hiss, -1f, 1f) * 0.8f;
+            }
+
+            AudioClip clip = AudioClip.Create(name, samplesCount, 1, sampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private AudioClip CreateTapeWrapClip(string name, float duration)
+        {
+            int sampleRate = 44100;
+            int samplesCount = (int)(sampleRate * duration);
+            float[] samples = new float[samplesCount];
+
+            float last = 0f;
+            for (int i = 0; i < samplesCount; i++)
+            {
+                float t = (float)i / sampleRate;
+                float norm = (float)i / samplesCount;
+                float env = Mathf.Clamp01(norm * 14f) * Mathf.Pow(1f - norm, 1.8f);
+                float white = (Random.value * 2f - 1f);
+                last = Mathf.Lerp(last, white, 0.35f);
+                float peel = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(950f, 1650f, norm) * t) * 0.18f;
+                samples[i] = Mathf.Clamp(last * 0.72f + peel, -1f, 1f) * env * 0.55f;
             }
 
             AudioClip clip = AudioClip.Create(name, samplesCount, 1, sampleRate, false);
