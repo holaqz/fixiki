@@ -24,6 +24,9 @@ namespace MicroRepair.VR
 
         private bool _isPowerCut = false;
         private PCRepairGameManager _mgr;
+        private Material _beaconMat;
+        private bool _beaconEmissionEnabled;
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public bool IsPowerCut => _isPowerCut;
 
@@ -108,6 +111,8 @@ namespace MicroRepair.VR
             beaconObject = beaconGo;
             beaconRenderer = beaconRend;
             beaconLight = beaconLgt;
+            _beaconMat = null;
+            _beaconEmissionEnabled = false;
         }
 
         private void UpdateGuideBeacon()
@@ -124,11 +129,22 @@ namespace MicroRepair.VR
             if (!showBeacon) return;
 
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 4.0f);
-            if (beaconRenderer != null && beaconRenderer.material != null)
+            if (beaconRenderer != null)
             {
-                Color c = new Color(1.0f, 0.58f, 0.12f);
-                beaconRenderer.material.EnableKeyword("_EMISSION");
-                beaconRenderer.material.SetColor("_EmissionColor", c * Mathf.Lerp(0.8f, 2.8f, pulse));
+                if (_beaconMat == null)
+                {
+                    _beaconMat = Application.isPlaying ? beaconRenderer.material : beaconRenderer.sharedMaterial;
+                }
+                if (_beaconMat != null)
+                {
+                    if (!_beaconEmissionEnabled)
+                    {
+                        _beaconMat.EnableKeyword("_EMISSION");
+                        _beaconEmissionEnabled = true;
+                    }
+                    Color c = new Color(1.0f, 0.58f, 0.12f);
+                    _beaconMat.SetColor(EmissionColorId, c * Mathf.Lerp(0.8f, 2.8f, pulse));
+                }
             }
 
             if (beaconLight != null)

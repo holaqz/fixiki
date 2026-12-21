@@ -15,17 +15,39 @@ namespace MicroRepair.VR
         [SerializeField] private Light spotLight;
         [SerializeField] private Renderer lensRenderer;
 
+        [Header("Beam & Anti-Glare Settings")]
+        [SerializeField] private float wideSpotAngle = 108f;
+        [SerializeField] private float wideInnerSpotAngle = 52f;
+        [SerializeField] private float beamRange = 36f;
+        [SerializeField] private Color beamColor = new Color(1.0f, 0.965f, 0.90f);
+        [SerializeField, Range(0f, 1f)] private float shadowStrength = 0.65f;
+        [SerializeField] private float targetSurfaceIrradiance = 1.15f;
+        [SerializeField] private float unsealedIrradianceMultiplier = 0.50f;
+        [SerializeField] private float minAdaptiveIntensity = 0.24f;
+        [SerializeField] private float maxAdaptiveIntensity = 45f;
+        [SerializeField] private float probeMaxDistance = 11f;
+        [SerializeField] private float probeConeAngleDeg = 18f;
+        [SerializeField] private float probeBackOffset = 0.15f;
+        [SerializeField] private float intensityAdaptSpeed = 10f;
+        [SerializeField] private float lensEmissionMultiplier = 1.35f;
+
         [Header("Shoulder Headlamp Settings")]
         [SerializeField] private Vector3 shoulderLocalOffset = new Vector3(0.14f, 0.08f, 0.14f);
         [SerializeField] private Color beamEmissionColor = new Color(1.0f, 0.94f, 0.72f);
 
         private Transform _defaultParent;
+        private Transform _playerRoot;
         private bool _isLightOn = true;
         private bool _isShoulderMounted;
         private bool _wasSmallDarkMode = true;
+        private bool _isSealedOrder = true;
+        private bool _userToggledLight;
+        private bool _wasEffectivelyOn;
+        private float _currentIntensity = 12f;
         private float _lastToggleTime = -10f;
         private bool _playerShadowsDisabled;
         private bool _headCollisionIgnored;
+        private readonly RaycastHit[] _probeHits = new RaycastHit[12];
 
         public bool IsLightOn => _isLightOn;
         public bool IsShoulderMounted => _isShoulderMounted;
@@ -36,11 +58,18 @@ namespace MicroRepair.VR
             if (rb == null) rb = GetComponent<Rigidbody>();
             if (spotLight == null) spotLight = GetComponentInChildren<Light>(true);
             _defaultParent = transform.parent;
+            ConfigureSpotBeamDefaults();
             DisableOwnAndRigShadows(forceRigScan: false);
+        }
+
+        private void OnEnable()
+        {
+            RefreshLightVisuals();
         }
 
         private void Start()
         {
+            ConfigureSpotBeamDefaults();
             DisableOwnAndRigShadows(forceRigScan: true);
             IgnoreHeadCollision();
             RefreshLightVisuals();
@@ -77,6 +106,7 @@ namespace MicroRepair.VR
             if (toggleLightPressed && Time.unscaledTime - _lastToggleTime > 0.18f)
             {
                 _lastToggleTime = Time.unscaledTime;
+                _userToggledLight = true;
                 SetLight(!_isLightOn);
                 ProceduralAudio.Instance.PlayClick();
                 if (held)
@@ -97,6 +127,14 @@ namespace MicroRepair.VR
             }
         }
 
+        private void LateUpdate()
+        {
+            if (spotLight != null && spotLight.enabled)
+            {
+                UpdateAdaptiveIntensity(snapImmediate: false);
+            }
+        }
+
         public void Configure(Grabbable grab, Rigidbody body, Light spot, Renderer lens)
         {
             grabbable = grab;
@@ -104,6 +142,7 @@ namespace MicroRepair.VR
             spotLight = spot;
             lensRenderer = lens;
             _defaultParent = transform.parent;
+            ConfigureSpotBeamDefaults();
             RefreshLightVisuals();
         }
 
@@ -150,6 +189,7 @@ namespace MicroRepair.VR
             transform.localRotation = Quaternion.identity;
 
             if (!_isLightOn) _isLightOn = true;
+            _userToggledLight = true;
             RefreshLightVisuals();
 
             ProceduralAudio.Instance.PlayClick();
@@ -161,6 +201,11 @@ namespace MicroRepair.VR
         public void NotifyScaleModeChanged(PlayerScaleMode mode, bool isSealedOrder)
         {
             _wasSmallDarkMode = (mode == PlayerScaleMode.SmallFixik);
+            _isSealedOrder = isSealedOrder;
+            if (!_userToggledLight)
+            {
+                _isLightOn = isSealedOrder;
+            }
             RefreshLightVisuals();
         }
 
@@ -196,7 +241,8 @@ namespace MicroRepair.VR
             var playerCtrl = FindFirstObjectByType<BNGPlayerController>();
             if (playerCtrl != null)
             {
-                Transform rigRoot = playerCtrl.transform.root;
+                _playerRoot = playerCtrl.transform.root;
+                Transform rigRoot = _playerRoot;
                 var rigRends = rigRoot.GetComponentsInChildren<Renderer>(true);
                 for (int i = 0; i < rigRends.Length; i++)
                 {
@@ -227,13 +273,98 @@ namespace MicroRepair.VR
             _headCollisionIgnored = true;
         }
 
+        private void ConfigureSpotBeamDefaults()
+        {
+            if (spotLight == null) return;
+            spotLight.spotAngle = wideSpotAngle;
+            spotLight.innerSpotAngle = Mathf.Min(wideInnerSpotAngle, wideSpotAngle - 4f);
+            spotLight.range = beamRange;
+            spotLight.color = beamColor;
+            spotLight.shadows = LightShadows.Soft;
+            spotLight.shadowStrength = shadowStrength;
+            spotLight.shadowBias = 0.04f;
+            spotLight.shadowNormalBias = 0.35f;
+            spotLight.shadowNearPlane = 0.15f;
+            spotLight.renderMode = LightRenderMode.ForcePixel;
+        }
+
+        private void UpdateAdaptiveIntensity(bool snapImmediate)
+        {
+            if (spotLight == null) return;
+
+            Transform lt = spotLight.transform;
+            Vector3 fwd = lt.forward;
+            Vector3 right = lt.right;
+            Vector3 up = lt.up;
+            Vector3 origin = lt.position - fwd * probeBackOffset;
+            float maxRayDist = probeMaxDistance + probeBackOffset;
+
+            float centerDist = CastValidDistance(origin, fwd, maxRayDist);
+            float minDist = centerDist;
+
+            float dRight = CastValidDistance(origin, Quaternion.AngleAxis(probeConeAngleDeg, up) * fwd, maxRayDist);
+            float dLeft = CastValidDistance(origin, Quaternion.AngleAxis(-probeConeAngleDeg, up) * fwd, maxRayDist);
+            float dUp = CastValidDistance(origin, Quaternion.AngleAxis(-probeConeAngleDeg, right) * fwd, maxRayDist);
+            float dDown = CastValidDistance(origin, Quaternion.AngleAxis(probeConeAngleDeg, right) * fwd, maxRayDist);
+
+            if (dRight < minDist) minDist = dRight;
+            if (dLeft < minDist) minDist = dLeft;
+            if (dUp < minDist) minDist = dUp;
+            if (dDown < minDist) minDist = dDown;
+
+            float effectiveDist = Mathf.Min(centerDist, minDist * 1.40f);
+            float irr = _isSealedOrder ? targetSurfaceIrradiance : targetSurfaceIrradiance * unsealedIrradianceMultiplier;
+            float targetIntensity = Mathf.Clamp(irr * effectiveDist * effectiveDist, minAdaptiveIntensity, maxAdaptiveIntensity);
+
+            if (snapImmediate)
+            {
+                _currentIntensity = targetIntensity;
+            }
+            else
+            {
+                float t = 1f - Mathf.Exp(-intensityAdaptSpeed * Time.deltaTime);
+                _currentIntensity = Mathf.Lerp(_currentIntensity, targetIntensity, t);
+            }
+
+            spotLight.intensity = _currentIntensity;
+        }
+
+        private float CastValidDistance(Vector3 origin, Vector3 dir, float maxDist)
+        {
+            int count = Physics.RaycastNonAlloc(origin, dir, _probeHits, maxDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            float closest = maxDist;
+            bool found = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                var hit = _probeHits[i];
+                if (hit.transform == null) continue;
+                if (hit.transform.IsChildOf(transform)) continue;
+                if (_playerRoot != null && hit.transform.IsChildOf(_playerRoot)) continue;
+
+                if (hit.distance < closest)
+                {
+                    closest = hit.distance;
+                    found = true;
+                }
+            }
+
+            if (!found) return probeMaxDistance;
+            return Mathf.Max(0.25f, closest - probeBackOffset);
+        }
+
         private void RefreshLightVisuals()
         {
             bool effectiveOn = _isLightOn && _wasSmallDarkMode;
             if (spotLight != null)
             {
                 spotLight.enabled = effectiveOn;
+                if (effectiveOn && !_wasEffectivelyOn)
+                {
+                    UpdateAdaptiveIntensity(snapImmediate: true);
+                }
             }
+            _wasEffectivelyOn = effectiveOn;
 
             if (lensRenderer != null)
             {
@@ -241,7 +372,7 @@ namespace MicroRepair.VR
                 if (mat != null)
                 {
                     mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", effectiveOn ? beamEmissionColor * 2.5f : Color.black);
+                    mat.SetColor("_EmissionColor", effectiveOn ? beamEmissionColor * lensEmissionMultiplier : Color.black);
                 }
             }
         }

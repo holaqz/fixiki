@@ -1,5 +1,6 @@
 using BNG;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace MicroRepair.VR
 {
@@ -7,7 +8,7 @@ namespace MicroRepair.VR
     /// Replacement glass fuse cartridge with a specific current rating (5A, 10A, 16A)
     /// and intact/blown visual & electrical state.
     /// </summary>
-    public class VRFuseItem : MonoBehaviour
+    public class VRFuseItem : MonoBehaviour, IFingerProbeTarget
     {
         [SerializeField] private int nominalAmps = 10;
         [SerializeField] private bool isBlown;
@@ -23,11 +24,37 @@ namespace MicroRepair.VR
         private bool _glassColorCached;
         private float _capHalfSpan;
         private bool _capHalfSpanCached;
+        private GameObject _probeBadgeRoot;
+        private Text _probeBadgeText;
 
         public int NominalAmps => nominalAmps;
         public bool IsBlown => isBlown;
         public Grabbable Grabbable => grabbable;
         public bool IsSeatedInSlot { get; set; }
+
+        // IFingerProbeTarget
+        public bool CanBeFingerProbed => !IsSeatedInSlot && gameObject.activeInHierarchy;
+        public bool RequiresPowerOffToProbe => false;
+        public Vector3 ProbeContactA => transform.position + transform.up * CapHalfSpan;
+        public Vector3 ProbeContactB => transform.position - transform.up * CapHalfSpan;
+        public float FingerProbeRadius => 0.14f;
+
+        public void OnFingerProbeComplete(out string pomagatorFace, out Color feedbackColor, out bool isFaulty, out string statusMessage)
+        {
+            isFaulty = isBlown;
+            if (isBlown)
+            {
+                pomagatorFace = "OL ✕";
+                feedbackColor = new Color(1.0f, 0.25f, 0.20f);
+                statusMessage = "Предохранитель: ОБРЫВ ✕";
+            }
+            else
+            {
+                pomagatorFace = $"{nominalAmps}A ✓";
+                feedbackColor = new Color(0.20f, 0.96f, 0.45f);
+                statusMessage = $"Предохранитель: {nominalAmps}A ✓";
+            }
+        }
 
         public float CapHalfSpan
         {
@@ -69,6 +96,7 @@ namespace MicroRepair.VR
             _originCached = false;
             CacheGlass();
             CacheOrigin();
+            ApplyBlownVisual();
         }
 
         public void ConfigureOrigin(Vector3 pos, Quaternion rot, Transform parent)
@@ -83,12 +111,19 @@ namespace MicroRepair.VR
         {
             isBlown = blown;
             ApplyBlownVisual();
+            if (_probeBadgeRoot != null) _probeBadgeRoot.SetActive(false);
+            if (!blown)
+            {
+                var tag = GetComponent<VRDisposableItemTag>();
+                if (tag != null) tag.isDisposed = false;
+            }
         }
 
         public void ResetToTray()
         {
             CacheOrigin();
             IsSeatedInSlot = false;
+            if (_probeBadgeRoot != null) _probeBadgeRoot.SetActive(false);
             SetBlownState(false);
             if (grabbable != null)
             {
@@ -142,6 +177,47 @@ namespace MicroRepair.VR
                 : (_glassColorCached ? _intactGlassColor : new Color(0.75f, 0.90f, 0.96f, 0.55f));
             mat.color = c;
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+        }
+
+        private void LateUpdate()
+        {
+            if (_probeBadgeRoot != null && _probeBadgeRoot.activeSelf && Camera.main != null)
+            {
+                Vector3 away = _probeBadgeRoot.transform.position - Camera.main.transform.position;
+                if (away.sqrMagnitude > 0.0001f)
+                {
+                    _probeBadgeRoot.transform.rotation = Quaternion.LookRotation(away.normalized, Vector3.up);
+                }
+            }
+        }
+
+        private void ShowProbeBadge(string label, Color color)
+        {
+            if (_probeBadgeRoot == null)
+            {
+                _probeBadgeRoot = new GameObject("Fuse_Probe_Badge");
+                _probeBadgeRoot.transform.SetParent(transform, false);
+                _probeBadgeRoot.transform.localPosition = new Vector3(0f, 0.16f, 0.16f);
+                _probeBadgeRoot.transform.localScale = new Vector3(0.0018f, 0.0018f, 0.0018f);
+                var canvas = _probeBadgeRoot.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.WorldSpace;
+                var crt = _probeBadgeRoot.GetComponent<RectTransform>();
+                crt.sizeDelta = new Vector2(180f, 64f);
+
+                var txtGo = new GameObject("Badge_Text");
+                txtGo.transform.SetParent(_probeBadgeRoot.transform, false);
+                _probeBadgeText = txtGo.AddComponent<Text>();
+                _probeBadgeText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                _probeBadgeText.fontSize = 36;
+                _probeBadgeText.fontStyle = FontStyle.Bold;
+                _probeBadgeText.alignment = TextAnchor.MiddleCenter;
+                var trt = txtGo.GetComponent<RectTransform>();
+                trt.anchoredPosition = Vector2.zero;
+                trt.sizeDelta = new Vector2(180f, 64f);
+            }
+            _probeBadgeText.text = label;
+            _probeBadgeText.color = color;
+            _probeBadgeRoot.SetActive(true);
         }
 
         private void CacheOrigin()

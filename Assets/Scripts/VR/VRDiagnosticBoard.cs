@@ -19,6 +19,7 @@ namespace MicroRepair.VR
         private VRTransistorCoinManager _coinManager;
         private VRPomogator _pomogator;
         private float _nextLivePollTime;
+        private float _nextRefRetryTime;
         private CapacitorState _lastCapState;
         private int _lastCapDust = -1;
         private int _lastCapSolderPct = -1;
@@ -26,6 +27,8 @@ namespace MicroRepair.VR
         private int _lastCoinsCollected = -1;
         private int _lastPomogatorUnlocked = -1;
         private int _lastCableBands = -1;
+        private int _lastCleanupRemaining = -1;
+        private bool _lastCriticalDone;
 
         private void Start()
         {
@@ -72,6 +75,11 @@ namespace MicroRepair.VR
             int cableBandsNow = _mgr.FrayedCableTask != null ? _mgr.FrayedCableTask.WrappedBands : -1;
             if (cableBandsNow != _lastCableBands) dirty = true;
 
+            int cleanupNow = _mgr.CleanupManager != null ? _mgr.CleanupManager.RemainingCount : -1;
+            if (cleanupNow != _lastCleanupRemaining) dirty = true;
+
+            if (_mgr.CriticalRepairsComplete != _lastCriticalDone) dirty = true;
+
             if (dirty)
             {
                 Refresh();
@@ -80,6 +88,9 @@ namespace MicroRepair.VR
 
         private void ResolveExtraRefs()
         {
+            if (_coinManager != null && _pomogator != null) return;
+            if (Time.unscaledTime < _nextRefRetryTime) return;
+            _nextRefRetryTime = Time.unscaledTime + 2.0f;
             if (_coinManager == null) _coinManager = FindFirstObjectByType<VRTransistorCoinManager>();
             if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>();
         }
@@ -115,48 +126,40 @@ namespace MicroRepair.VR
 
             if (checklistText != null)
             {
-                string step1 = _mgr.IsPowerCut
-                    ? "<color=#4cd137>[✓] 1. Питание БП: ВЫКЛ</color>"
-                    : (_mgr.CriticalRepairsComplete
-                        ? "<color=#4cd137>[✓] 1. Питание БП: ВКЛ</color>"
-                        : "[ ] 1. Питание БП: ВКЛ");
+                bool dustDone = _mgr.IsCobwebCleared && _mgr.IsRamLatchCleaned && _mgr.IsUpperHeatsinkCleaned;
+                string stepDust = dustDone
+                    ? "<color=#4cd137>[✓] 1. Очистить ПК от пыли</color>"
+                    : "[ ] 1. Очистить ПК от пыли";
 
-                string step2 = _mgr.IsCobwebCleared
-                    ? "<color=#4cd137>[✓] 2. Проход под GPU: чист</color>"
-                    : "[ ] 2. Паутина под GPU";
+                string stepCap = BuildCapacitorLine();
 
-                string step3 = _mgr.IsRamLatchCleaned
-                    ? "<color=#4cd137>[✓] 3. Защёлка ОЗУ: чиста</color>"
-                    : "[ ] 3. Пыль под защёлкой ОЗУ";
+                string stepGpu = _mgr.IsGpuPowerPlugged
+                    ? "<color=#4cd137>[✓] 3. Подключить питание GPU</color>"
+                    : "[ ] 3. Подключить питание GPU";
 
-                string step4 = BuildCapacitorLine();
+                string stepUpper = _mgr.IsUpperAuxPlugged
+                    ? "<color=#4cd137>[✓] 4. Подключить питание 2-го этажа</color>"
+                    : "[ ] 4. Подключить питание 2-го этажа";
 
-                string step5 = _mgr.IsGpuPowerPlugged
-                    ? "<color=#4cd137>[✓] 5. Питание GPU</color>"
-                    : "[ ] 5. Питание GPU";
+                string stepRam = _mgr.IsRamSeated
+                    ? "<color=#4cd137>[✓] 4. Установить ОЗУ</color>"
+                    : "[ ] 4. Установить ОЗУ";
 
-                bool upperDone = _mgr.IsUpperHeatsinkCleaned && _mgr.IsUpperAuxPlugged;
-                string step6 = upperDone
-                    ? "<color=#4cd137>[✓] 6. 2-й этаж (Г-плата)</color>"
-                    : "[ ] 6. 2-й этаж: пыль и 4-pin";
+                string stepPsu = _mgr.IsPsuFuseRepaired
+                    ? "<color=#4cd137>[✓] 5. Заменить предохранитель в БП</color>"
+                    : "[ ] 5. Заменить предохранитель в БП";
 
-                string step7 = _mgr.SealedOrderManager != null
-                    ? _mgr.SealedOrderManager.GetRamStatusLine()
-                    : (_mgr.IsRamSeated
-                        ? "<color=#4cd137>[✓] 7. ОЗУ (A2)</color>"
-                        : "[ ] 7. ОЗУ (слот A2)");
+                string stepCable = _mgr.IsCableTaped
+                    ? "<color=#4cd137>[✓] 6. Заизолировать провод</color>"
+                    : "[ ] 6. Заизолировать провод";
 
-                string step8 = _mgr.PsuQuestManager != null
-                    ? _mgr.PsuQuestManager.GetChecklistLine()
-                    : "<color=#4cd137>[✓] 8. БП: норма</color>";
+                string stepCleanup = _mgr.CleanupManager != null
+                    ? _mgr.CleanupManager.GetChecklistLine()
+                    : string.Empty;
 
-                string step9 = _mgr.IsCableTaped
-                    ? "<color=#4cd137>[✓] 9. Провод: заизолирован</color>"
-                    : "[ ] 9. Оголённый провод: изолента";
-
-                string step10 = _mgr.IsSystemRunning
-                    ? "<color=#4cd137>[✓] 10. Тест-пуск: норма</color>"
-                    : "[ ] 10. Тест-пуск";
+                string stepBoot = _mgr.IsSystemRunning
+                    ? "<color=#4cd137>[✓] 8. Запустить ПК</color>"
+                    : "[ ] 8. Запустить ПК";
 
                 ResolveExtraRefs();
                 int coinsNow = _coinManager != null ? _coinManager.CollectedCount : 0;
@@ -175,20 +178,22 @@ namespace MicroRepair.VR
                     footer = $"<color=#9ecae1>Транзисторы: {coinsNow}/{coinsTotal}  |  Помогатор: {unlockedNow}/{slotTotal}</color>";
                 }
 
-                var lines = new List<string>(12);
-                lines.Add(step1);
-                lines.Add(step2);
-                lines.Add(step3);
-                lines.Add(step4);
-                lines.Add(step5);
+                var lines = new List<string>(10);
+                lines.Add(stepDust);
+                lines.Add(stepCap);
+                lines.Add(stepGpu);
                 if (_mgr.HasUpperFloorTasks)
                 {
-                    lines.Add(step6);
+                    lines.Add(stepUpper);
                 }
-                lines.Add(step7);
-                lines.Add(step8);
-                lines.Add(step9);
-                lines.Add(step10);
+                lines.Add(stepRam);
+                lines.Add(stepPsu);
+                lines.Add(stepCable);
+                if (!string.IsNullOrEmpty(stepCleanup))
+                {
+                    lines.Add(stepCleanup);
+                }
+                lines.Add(stepBoot);
 
                 for (int i = 0; i < lines.Count; i++)
                 {
@@ -212,6 +217,8 @@ namespace MicroRepair.VR
                 _lastCoinsCollected = coinsNow;
                 _lastPomogatorUnlocked = unlockedNow;
                 _lastCableBands = _mgr.FrayedCableTask != null ? _mgr.FrayedCableTask.WrappedBands : -1;
+                _lastCleanupRemaining = _mgr.CleanupManager != null ? _mgr.CleanupManager.RemainingCount : -1;
+                _lastCriticalDone = _mgr.CriticalRepairsComplete;
             }
 
             if (statusBannerText != null)
@@ -238,28 +245,11 @@ namespace MicroRepair.VR
 
         private string BuildCapacitorLine()
         {
-            var cap = _mgr.TargetCapacitor;
-            if (cap == null) return "<color=#4cd137>[✓] 4. Конденсатор исправен</color>";
-
-            switch (cap.State)
-            {
-                case CapacitorState.Dusty:
-                    return "[ ] 4. Конденсатор: убрать пыль";
-                case CapacitorState.BrokenSoldered:
-                    return cap.WasBlownByPolarity
-                        ? $"[ ] 4. Конденсатор хлопнул (+/−): выпайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)"
-                        : $"[ ] 4. Конденсатор: выпайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)";
-                case CapacitorState.BrokenLoose:
-                    return "[ ] 4. Конденсатор: демонтаж";
-                case CapacitorState.EmptySocket:
-                    return "[ ] 4. Конденсатор: вставь (+ / −)";
-                case CapacitorState.NewPlaced:
-                    return $"[ ] 4. Конденсатор: пайка ({Mathf.RoundToInt(cap.SolderProgress * 100)}%)";
-                case CapacitorState.Repaired:
-                    return "<color=#4cd137>[✓] 4. Конденсатор заменён</color>";
-                default:
-                    return "[ ] 4. Конденсатор";
-            }
+            bool capDone = _mgr.IsCapacitorRepaired &&
+                           (_mgr.TargetCapacitor == null || !_mgr.TargetCapacitor.IsPolarityReversed);
+            return capDone
+                ? "<color=#4cd137>[✓] 2. Заменить конденсатор</color>"
+                : "[ ] 2. Заменить конденсатор";
         }
 
         private static string RenumberChecklistLine(string line, int stepNumber)

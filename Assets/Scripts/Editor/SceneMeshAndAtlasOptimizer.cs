@@ -257,8 +257,8 @@ namespace MicroRepair.Editor
             paletteMat.mainTexture = paletteTex;
             if (paletteMat.HasProperty("_BaseColor")) paletteMat.SetColor("_BaseColor", Color.white);
             paletteMat.color = Color.white;
-            if (paletteMat.HasProperty("_Metallic")) paletteMat.SetFloat("_Metallic", 0.25f);
-            if (paletteMat.HasProperty("_Smoothness")) paletteMat.SetFloat("_Smoothness", 0.48f);
+            if (paletteMat.HasProperty("_Metallic")) paletteMat.SetFloat("_Metallic", 0.12f);
+            if (paletteMat.HasProperty("_Smoothness")) paletteMat.SetFloat("_Smoothness", 0.22f);
             paletteMat.enableInstancing = true;
             EditorUtility.SetDirty(paletteMat);
             return true;
@@ -533,7 +533,16 @@ namespace MicroRepair.Editor
                     || tn == "VRTransistorCoinManager"
                     || tn == "VRCurvedCableBundle"
                     || tn == "VRSealedOrderManager"
-                    || tn == "VRChestScaleTrigger")
+                    || tn == "VRChestScaleTrigger"
+                    || tn == "VRPsuStabilizerPuzzle"
+                    || tn == "VRPsuComponentPart"
+                    || tn == "VRPsuComponentSlot"
+                    || tn == "VRPsuSolderRouter"
+                    || tn == "VRPsuTestButtonTrigger"
+                    || tn == "VRFingerMultimeter"
+                    || tn == "VRReverseTeleportPortal"
+                    || tn == "VRPostRepairCleanupManager"
+                    || tn == "VRDisposableItemTag")
                 {
                     return true;
                 }
@@ -1212,6 +1221,136 @@ namespace MicroRepair.Editor
             int idx = 1;
             while (!used.Add($"{baseName}_{idx}")) idx++;
             return $"{baseName}_{idx}";
+        }
+
+        [MenuItem("Tools/MicroRepair/🔧 Запечь новый БП и Уборку в сцену", false, 24)]
+        public static void BakePsuOverhaulToSceneMenu()
+        {
+            if (Application.isPlaying)
+            {
+                Debug.LogWarning("[BakePsuOverhaul] Выйди из Play Mode перед запеканием в сцену!");
+                return;
+            }
+            bool ok = MicroRepair.VR.VRPsuOverhaulBuilder.BuildAll(destroyExistingImmediate: true);
+            if (ok)
+            {
+                AssetDatabase.SaveAssets();
+                var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(active);
+                Debug.Log("<color=#4cd137><b>[BakePsuOverhaul OK] Новый БП, портал, лоток и менеджеры запечены в сцену!</b></color>");
+            }
+        }
+
+        [MenuItem("Tools/MicroRepair/✅ Проверка новых механик (БП, Пальцы, Уборка)", false, 25)]
+        public static void VerifyNewMechanicsMenu()
+        {
+            if (!Application.isPlaying)
+            {
+                Debug.LogWarning("[VerifyNew] Запусти Play Mode перед проверкой!");
+                return;
+            }
+
+            int fails = 0;
+            void Check(bool ok, string label)
+            {
+                if (!ok) { fails++; Debug.LogError($"[VerifyNew FAIL] {label}"); }
+                else { Debug.Log($"[VerifyNew OK] {label}"); }
+            }
+
+            var mgr = MicroRepair.VR.PCRepairGameManager.Instance;
+            Check(mgr != null, "PCRepairGameManager active");
+            if (mgr == null) return;
+
+            var stab = mgr.PsuQuestManager != null ? mgr.PsuQuestManager.StabilizerPuzzle : null;
+            Check(stab != null, "VRPsuStabilizerPuzzle wired");
+            if (stab != null)
+            {
+                for (int s = 0; s < MicroRepair.VR.VRPsuStabilizerPuzzle.Seeds.Length; s++)
+                {
+                    int cnt = MicroRepair.VR.VRPsuStabilizerPuzzle.CountValidSolutions(s);
+                    Check(cnt >= 1 && cnt <= 6, $"Stabilizer seed {s} valid solution count in [1..6] (actual: {cnt})");
+                    int vPaths = MicroRepair.VR.VRPsuStabilizerPuzzle.CountUniqueVoltagePaths(s);
+                    Check(vPaths == 1, $"Stabilizer seed {s} unique voltage/solder path == 1 (actual: {vPaths})");
+                }
+                bool anyBurnt = false;
+                var allParts = UnityEngine.Object.FindObjectsByType<MicroRepair.VR.VRPsuComponentPart>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int p = 0; p < allParts.Length; p++)
+                {
+                    if (allParts[p] != null && allParts[p].IsBurnt) anyBurnt = true;
+                }
+                Check(!anyBurnt && allParts.Length == 6, $"Stabilizer has 6 healthy tray parts and zero burnt (count={allParts.Length}, anyBurnt={anyBurnt})");
+
+                var allSlots = UnityEngine.Object.FindObjectsByType<MicroRepair.VR.VRPsuComponentSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int i = 0; i < allSlots.Length; i++)
+                {
+                    var s = allSlots[i];
+                    float dist = Vector3.Distance(s.SeatPoint.position, s.transform.position);
+                    Check(dist < 0.30f, $"Slot {s.name} SeatPoint local offset OK (dist={dist:F3}m)");
+                }
+                var allRouters = UnityEngine.Object.FindObjectsByType<MicroRepair.VR.VRPsuSolderRouter>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int i = 0; i < allRouters.Length; i++)
+                {
+                    var r = allRouters[i];
+                    float dist = Vector3.Distance(r.transform.position, r.transform.parent.position);
+                    Transform pad0 = r.transform.Find("Pad_0");
+                    Transform pad1 = r.transform.Find("Pad_1");
+                    bool padsOk = pad0 != null && pad1 != null &&
+                                  Vector3.Distance(pad0.position, r.transform.parent.position) < 3.0f &&
+                                  Vector3.Distance(pad1.position, r.transform.parent.position) < 3.0f;
+                    Check(padsOk && dist < 3.0f, $"SolderRouter {r.name} pads placed on panel (pad0={pad0?.position})");
+                }
+
+                bool solved = stab.ForceSolveForTest();
+                Check(solved && stab.IsSolved, "ForceSolveForTest solves active seed & opens chest");
+            }
+
+            var pomo = UnityEngine.Object.FindFirstObjectByType<MicroRepair.VR.VRPomogator>();
+            Check(pomo != null && pomo.SlotCount == 6, $"Pomogator multimeter removed (slots: {pomo?.SlotCount ?? -1})");
+
+            var fmm = mgr.GetComponent<MicroRepair.VR.VRFingerMultimeter>();
+            Check(fmm != null, "VRFingerMultimeter attached");
+            if (fmm != null && mgr.PsuQuestManager != null && mgr.PsuQuestManager.BlownSlot != null)
+            {
+                var prevScale = mgr.CurrentScaleMode;
+                if (prevScale != MicroRepair.VR.PlayerScaleMode.SmallFixik && mgr.ScaleController != null)
+                {
+                    mgr.ScaleController.SnapImmediateForTest(MicroRepair.VR.PlayerScaleMode.SmallFixik);
+                }
+                mgr.SetPowerCut(true);
+                bool probed = fmm.ForceProbeTargetForTest(mgr.PsuQuestManager.BlownSlot);
+                Check(probed && mgr.PsuQuestManager.BlownSlot.IsDiagnosed, "Finger probe diagnoses blown fuse slot");
+                if (prevScale != MicroRepair.VR.PlayerScaleMode.SmallFixik && mgr.ScaleController != null)
+                {
+                    mgr.ScaleController.SnapImmediateForTest(prevScale);
+                }
+            }
+
+            var cleanup = mgr.CleanupManager;
+            var portal = UnityEngine.Object.FindFirstObjectByType<MicroRepair.VR.VRReverseTeleportPortal>();
+            Check(cleanup != null && portal != null, "VRPostRepairCleanupManager & VRReverseTeleportPortal present");
+            if (portal != null)
+            {
+                Transform pMouth = portal.transform.Find("Portal_Mouth");
+                float mDist = pMouth != null ? Vector3.Distance(pMouth.position, portal.transform.position) : 999f;
+                Check(mDist < 1.0f, $"VRReverseTeleportPortal Portal_Mouth local offset OK (dist={mDist:F3}m)");
+            }
+            if (cleanup != null && !mgr.CriticalRepairsComplete)
+            {
+                Check(!cleanup.IsCleanupTaskComplete, "Cleanup task is NOT green at start before repairs are complete");
+            }
+            var capStation = UnityEngine.Object.FindFirstObjectByType<MicroRepair.VR.VRCapacitorRepairStation>();
+            if (capStation != null && capStation.BrokenCapGrabbable != null)
+            {
+                var capTag = capStation.BrokenCapGrabbable.GetComponent<MicroRepair.VR.VRDisposableItemTag>();
+                Check(capTag != null && capTag.category == MicroRepair.VR.DisposableCategory.OldCapacitor, "Broken_Capacitor has VRDisposableItemTag");
+            }
+            if (cleanup != null && pomo != null)
+            {
+                pomo.ForceStowAllUsedToolsForTest();
+            }
+
+            if (fails == 0) Debug.Log("<color=#4cd137><b>[VerifyNew PASS] Все проверки новых механик пройдены!</b></color>");
+            else Debug.LogWarning($"[VerifyNew] Ошибок: {fails}");
         }
     }
 }

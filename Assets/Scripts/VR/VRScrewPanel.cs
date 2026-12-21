@@ -180,7 +180,7 @@ namespace MicroRepair.VR
             LockProtectedItems(false);
             RefreshLabel();
 
-            ProceduralAudio.Instance.PlaySuccess();
+            ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.75f, 0.6f, 0.14f);
             PCRepairGameManager.Instance?.NotifyRepairProgress($"{panelTitle}: открыто!");
 

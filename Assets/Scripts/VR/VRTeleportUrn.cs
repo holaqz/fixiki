@@ -21,7 +21,7 @@ namespace MicroRepair.VR
         [SerializeField] private ParticleSystem portalParticles;
 
         [Header("Detection")]
-        [SerializeField] private float acceptRadius = 0.14f;
+        [SerializeField] private float acceptRadius = 0.068f;
 
         private float _lastWarningTime = -10f;
 
@@ -148,7 +148,7 @@ namespace MicroRepair.VR
             }
 
             RefreshVisuals();
-            ProceduralAudio.Instance.PlaySuccess();
+            ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.75f, 0.65f, 0.16f);
             PCRepairGameManager.Instance?.NotifyRepairProgress(
                 "ОЗУ телепортирована в ПК! Зайди внутрь и затяни лебёдкой.");
@@ -159,9 +159,15 @@ namespace MicroRepair.VR
         {
             if (statusLabel != null)
             {
-                statusLabel.text = IsRamTeleported
-                    ? "ОЗУ ВНУТРИ ПК ✓"
-                    : "УРНА-ТЕЛЕПОРТ\n(КИНЬ ОЗУ)";
+                Canvas parentCanvas = statusLabel.GetComponentInParent<Canvas>();
+                if (parentCanvas != null)
+                {
+                    parentCanvas.gameObject.SetActive(false);
+                }
+                else
+                {
+                    statusLabel.gameObject.SetActive(false);
+                }
             }
 
             if (portalRingRenderer != null)

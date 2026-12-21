@@ -22,7 +22,7 @@ namespace MicroRepair.VR
     /// (for both blown AND intact fuses), less-sensitive two-stage cartridge insertion
     /// (seat one end at a tilt, then push/click the protruding end flush), and nominal-rating validation (5A / 10A / 16A).
     /// </summary>
-    public class VRFuseSlot : MonoBehaviour
+    public class VRFuseSlot : MonoBehaviour, IFingerProbeTarget
     {
         [Header("Slot Config")]
         [SerializeField] private string slotLabel = "F2";
@@ -103,6 +103,31 @@ namespace MicroRepair.VR
         public Vector3 ProtrudingEndWorldPosition => GetProtrudingEndWorldPosition();
         public Vector3 ProbeContactPosition => probeContact != null ? probeContact.position : transform.position;
         public VRFuseItem IntactRemovableFuse => intactRemovableFuse;
+
+        // IFingerProbeTarget
+        public bool CanBeFingerProbed => gameObject.activeInHierarchy && _state != FuseSlotState.Empty;
+        public bool RequiresPowerOffToProbe => true;
+        public Vector3 ProbeContactA => ProbeContactPosition;
+        public Vector3 ProbeContactB => transform.TransformPoint(new Vector3(0f, -0.38f, 0.08f));
+        public float FingerProbeRadius => 0.16f;
+
+        public void OnFingerProbeComplete(out string pomagatorFace, out Color feedbackColor, out bool isFaulty, out string statusMessage)
+        {
+            ProbeWithMultimeter(out bool isBlown, out int amps);
+            isFaulty = isBlown;
+            if (isBlown)
+            {
+                pomagatorFace = "OL ✕";
+                feedbackColor = new Color(1.0f, 0.25f, 0.20f);
+                statusMessage = $"{slotLabel}: ОБРЫВ ({amps}A)";
+            }
+            else
+            {
+                pomagatorFace = $"{amps}A ✓";
+                feedbackColor = new Color(0.20f, 0.96f, 0.45f);
+                statusMessage = $"{slotLabel}: норма ({amps}A)";
+            }
+        }
 
         public float GetDistanceToFuseContacts(Vector3 worldPoint)
         {
@@ -637,6 +662,14 @@ namespace MicroRepair.VR
                     rb.useGravity = true;
                     rb.linearVelocity = Vector3.zero;
                     rb.angularVelocity = Vector3.zero;
+                }
+
+                if (!_extractingIntact)
+                {
+                    PCRepairGameManager.Instance?.CleanupManager?.RegisterDisposable(
+                        intactRemovableFuse.gameObject,
+                        DisposableCategory.BlownFuse,
+                        $"сгоревший пред. {requiredAmps}А");
                 }
             }
 
@@ -1211,7 +1244,6 @@ namespace MicroRepair.VR
                 _state = FuseSlotState.Repaired;
                 InstalledWrongAmps = 0;
                 ProceduralAudio.Instance.PlayRatchet();
-                ProceduralAudio.Instance.PlaySuccess();
                 PulseClickIn(hand, 0.85f, 0.70f, 0.12f);
                 RefreshVisuals();
                 mgr?.NotifyRepairProgress($"Предохранитель {requiredAmps}A защёлкнут ✓");

@@ -846,7 +846,7 @@
                 {
                     "name": "left",
                     "id": "4e3d42ed-385f-4839-9281-6e56f0ff4777",
-                    "path": "<Keyboard>/q",
+                    "path": "<Keyboard>/leftArrow",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -857,7 +857,7 @@
                 {
                     "name": "right",
                     "id": "5b812a05-917e-41b4-95c8-77e15f476b10",
-                    "path": "<Keyboard>/e",
+                    "path": "<Keyboard>/rightArrow",
                     "interactions": "",
                     "processors": "",
                     "groups": "",

@@ -86,9 +86,15 @@ namespace MicroRepair.VR
 
         public bool IsSolved { get; private set; }
         public bool IsSwitchDown(int index) => index >= 0 && index < 5 && _isDown[index];
+        public Transform ChestLidPivot => chestLidPivot;
+        public Vector3 ChestOpenEulerOffset => chestOpenEulerOffset;
+        public Collider ChestBlockerCollider => chestBlockerCollider;
+        public Grabbable[] UnlockOnSolve => unlockOnSolve;
+        public Renderer LockLedRenderer => lockLedRenderer;
 
         private void Awake()
         {
+            if (!enabled || !gameObject.activeInHierarchy) return;
             if (chestLidPivot != null)
             {
                 _chestClosedRot = chestLidPivot.localRotation;

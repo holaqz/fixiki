@@ -40,11 +40,20 @@ namespace MicroRepair.VR
                 return;
             }
 
-            int[] shuffled = new int[spawnPoints.Length];
-            for (int i = 0; i < shuffled.Length; i++)
+            var activeIndices = new List<int>(spawnPoints.Length);
+            for (int i = 0; i < spawnPoints.Length; i++)
             {
-                shuffled[i] = i;
+                if (spawnPoints[i] != null && spawnPoints[i].gameObject.activeInHierarchy)
+                {
+                    activeIndices.Add(i);
+                }
             }
+            if (activeIndices.Count == 0)
+            {
+                return;
+            }
+
+            int[] shuffled = activeIndices.ToArray();
 
             // Fisher-Yates shuffle ensures no two coins occupy the same spot
             for (int i = shuffled.Length - 1; i > 0; i--)

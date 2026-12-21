@@ -45,9 +45,15 @@ namespace MicroRepair.VR
         private bool _blowoutRespawnHandled;
         private float _lastRotateTime = -10f;
         private Renderer _hologramRenderer;
+        private Material _hologramMat;
+        private bool _hasHologramBaseColor;
+        private bool _hologramColorInitialized;
+        private Color _lastHologramColor;
         private PCRepairGameManager _mgr;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
         public FixableCapacitor Capacitor => capacitor;
+        public Grabbable BrokenCapGrabbable => brokenCapGrabbable;
         private bool IsPowerSafe => _mgr == null || _mgr.IsPowerCut;
 
         private void Awake()
@@ -540,11 +546,21 @@ namespace MicroRepair.VR
 
         private void SetHologramColor(Color col)
         {
-            if (_hologramRenderer == null || _hologramRenderer.material == null) return;
-            _hologramRenderer.material.color = col;
-            if (_hologramRenderer.material.HasProperty("_BaseColor"))
+            if (_hologramRenderer == null) return;
+            if (_hologramMat == null)
             {
-                _hologramRenderer.material.SetColor("_BaseColor", col);
+                _hologramMat = _hologramRenderer.material;
+                _hasHologramBaseColor = _hologramMat != null && _hologramMat.HasProperty(BaseColorId);
+            }
+            if (_hologramMat == null) return;
+            if (_hologramColorInitialized && _lastHologramColor == col) return;
+
+            _hologramColorInitialized = true;
+            _lastHologramColor = col;
+            _hologramMat.color = col;
+            if (_hasHologramBaseColor)
+            {
+                _hologramMat.SetColor(BaseColorId, col);
             }
         }
 
@@ -598,6 +614,12 @@ namespace MicroRepair.VR
             ParticleSystem gasPs = gasT != null ? gasT.GetComponent<ParticleSystem>() : null;
 
             capacitor.BindReplacementBrokenCapacitor(fresh, dome, petals, gasPs);
+            var cleanup = _mgr != null ? _mgr.CleanupManager : null;
+            cleanup?.RegisterDisposable(fresh, DisposableCategory.OldCapacitor, "старый конденсатор");
+            if (g != null)
+            {
+                FindFirstObjectByType<VRItemSafetyRespawn>()?.RegisterItem(g);
+            }
         }
 
         private void HandleGameStateChanged()

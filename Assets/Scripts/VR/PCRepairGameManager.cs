@@ -42,6 +42,7 @@ namespace MicroRepair.VR
         [SerializeField] private VRSealedOrderManager sealedOrderManager;
         [SerializeField] private VRPSUQuestManager psuQuestManager;
         [SerializeField] private VRFrayedCableTask frayedCableTask;
+        [SerializeField] private VRPostRepairCleanupManager cleanupManager;
 
         [Header("Power & Fans")]
         [SerializeField] private FanRotator[] controlledFans;
@@ -76,6 +77,7 @@ namespace MicroRepair.VR
             (upperAuxPowerTask != null && upperAuxPowerTask.gameObject.activeInHierarchy);
         public bool IsPsuFuseRepaired => psuQuestManager == null || psuQuestManager.IsFuseRepaired;
         public bool IsCableTaped => frayedCableTask == null || frayedCableTask.IsRepaired;
+        public bool IsCaseCleanedOut => cleanupManager == null || cleanupManager.IsAllClean;
         public bool CriticalRepairsComplete =>
             IsCapacitorRepaired &&
             (targetCapacitor == null || !targetCapacitor.IsPolarityReversed) &&
@@ -106,6 +108,7 @@ namespace MicroRepair.VR
         public VRSealedOrderManager SealedOrderManager => sealedOrderManager;
         public VRPSUQuestManager PsuQuestManager => psuQuestManager;
         public VRFrayedCableTask FrayedCableTask => frayedCableTask;
+        public VRPostRepairCleanupManager CleanupManager => cleanupManager;
         public bool IsSealedOrder => sealedOrderManager != null && sealedOrderManager.IsSealedOrder;
         public PlayerScaleMode CurrentScaleMode => scaleController != null ? scaleController.CurrentMode : PlayerScaleMode.SmallFixik;
 
@@ -209,6 +212,11 @@ namespace MicroRepair.VR
         public void SetFrayedCableTask(VRFrayedCableTask task)
         {
             frayedCableTask = task;
+        }
+
+        public void SetCleanupManager(VRPostRepairCleanupManager manager)
+        {
+            cleanupManager = manager;
         }
 
         public void NotifyScaleChanged(PlayerScaleMode mode)
@@ -551,6 +559,18 @@ namespace MicroRepair.VR
                 LastFeedbackMessage = message;
                 ProceduralAudio.Instance.PlayErrorBuzz();
                 VRHaptics.PulseBoth(0.3f, 0.5f, 0.15f);
+                OnStateChanged?.Invoke();
+                return false;
+            }
+
+            if (!IsCaseCleanedOut)
+            {
+                var leftovers = cleanupManager.GetRemainingItemNames();
+                cleanupManager.HighlightRemainingItems(12f);
+                message = "Убери лишнее из ПК: " + string.Join(", ", leftovers);
+                LastFeedbackMessage = message;
+                ProceduralAudio.Instance.PlayErrorBuzz();
+                VRHaptics.PulseBoth(0.4f, 0.5f, 0.16f);
                 OnStateChanged?.Invoke();
                 return false;
             }

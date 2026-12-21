@@ -42,6 +42,7 @@ namespace MicroRepair
         private AudioClip _fanHumClip;
         private AudioClip _capPopClip;
         private AudioClip _tapeWrapClip;
+        private AudioClip _probeBeepClip;
 
         private void Awake()
         {
@@ -76,6 +77,7 @@ namespace MicroRepair
             _fanHumClip = CreateFanHumClip("FanHum", 1.0f);
             _capPopClip = CreateCapacitorPopClip("CapacitorPop", 0.90f);
             _tapeWrapClip = CreateTapeWrapClip("TapeWrap", 0.075f);
+            _probeBeepClip = CreateToneClip("ProbeBeep", 1350f, 0.075f);
         }
 
         private void OnDestroy()
@@ -83,6 +85,29 @@ namespace MicroRepair
             if (_instance == this)
             {
                 _instance = null;
+            }
+            DestroyClip(ref _vacuumClip);
+            DestroyClip(ref _solderClip);
+            DestroyClip(ref _clickClip);
+            DestroyClip(ref _successClip);
+            DestroyClip(ref _shockClip);
+            DestroyClip(ref _ratchetClip);
+            DestroyClip(ref _errorClip);
+            DestroyClip(ref _coinClip);
+            DestroyClip(ref _grappleClip);
+            DestroyClip(ref _bootBeepClip);
+            DestroyClip(ref _fanHumClip);
+            DestroyClip(ref _capPopClip);
+            DestroyClip(ref _tapeWrapClip);
+            DestroyClip(ref _probeBeepClip);
+        }
+
+        private static void DestroyClip(ref AudioClip clip)
+        {
+            if (clip != null)
+            {
+                Destroy(clip);
+                clip = null;
             }
         }
 
@@ -144,6 +169,12 @@ namespace MicroRepair
         {
             if (_oneShotSource != null && _tapeWrapClip != null)
                 _oneShotSource.PlayOneShot(_tapeWrapClip, 0.24f);
+        }
+
+        public void PlayProbeBeep()
+        {
+            if (_oneShotSource != null && _probeBeepClip != null)
+                _oneShotSource.PlayOneShot(_probeBeepClip, 0.20f);
         }
 
         public void SetFanHum(bool active)

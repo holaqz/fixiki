@@ -49,13 +49,14 @@ namespace MicroRepair.VR
         [SerializeField] private float followSpeed = 6.5f;
         [SerializeField] private float arcDuration = 0.35f;
         [SerializeField] private float hoverDuration = 3.5f;
-        [SerializeField] private float stowRadius = 0.26f;
+        [SerializeField] private float stowRadius = 0.42f;
         [SerializeField] private float pcInteractDistance = 2.6f;
         [SerializeField] private float menuOpenGraceSeconds = 0.35f;
         [SerializeField] private float hoveredScaleMultiplier = 1.24f;
 
         private bool _isMenuOpen;
         private bool[] _wasHeld;
+        private bool[] _usedByPlayer;
         private Coroutine _activeLaunchRoutine;
         private Coroutine _screenFlashRoutine;
         private Grabbable _currentlyLaunchedTool;
@@ -69,6 +70,8 @@ namespace MicroRepair.VR
         private int _pcHoveredSlot = -1;
         private int _activeHoveredSlot = -1;
         private Color _baseAntennaColor = new Color(0.25f, 0.92f, 1.0f);
+        private Camera _cachedCam;
+        private readonly RaycastHit[] _pcRayHits = new RaycastHit[16];
 
         public bool IsMenuOpen => _isMenuOpen;
         public int SlotCount => toolSlots != null ? toolSlots.Length : 0;
@@ -215,6 +218,10 @@ namespace MicroRepair.VR
             _pcHoveredSlot = -1;
             _activeHoveredSlot = -1;
             ResetAllButtonScales();
+            if (_screenFlashRoutine == null)
+            {
+                SetScreenState("^_^", _baseAntennaColor);
+            }
         }
 
         private void ApplyActiveHover(int newHover)
@@ -237,7 +244,7 @@ namespace MicroRepair.VR
 
                 if (_screenFlashRoutine == null)
                 {
-                    SetScreenState(unlocked ? "OK?" : "LOCK", unlocked ? hoveredBtnColor : flashErrorColor);
+                    SetScreenState(unlocked ? "^_^" : "LOCK", unlocked ? hoveredBtnColor : flashErrorColor);
                 }
             }
             else if (_screenFlashRoutine == null)
@@ -276,10 +283,111 @@ namespace MicroRepair.VR
             return SummonTool(index);
         }
 
+        public void ShowDiagnosticReading(string face, Color col, float duration, Vector3 fxWorldPos)
+        {
+            FlashScreen(face, col, duration);
+            EmitFx(fxWorldPos, col);
+        }
+
+        public void RemoveMultimeterSlot()
+        {
+            if (toolSlots == null || toolSlots.Length == 0) return;
+            var kept = new System.Collections.Generic.List<PomogatorToolSlot>(toolSlots.Length);
+            var keptHeld = new System.Collections.Generic.List<bool>(toolSlots.Length);
+            var keptUsed = new System.Collections.Generic.List<bool>(toolSlots.Length);
+
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                var slot = toolSlots[i];
+                if (slot == null) continue;
+                bool isMeter = (slot.grabbable != null && (slot.grabbable.GetComponent<VRMultimeterTool>() != null || slot.grabbable.name.IndexOf("Multimeter", StringComparison.OrdinalIgnoreCase) >= 0))
+                               || (!string.IsNullOrEmpty(slot.displayName) && slot.displayName.IndexOf("МУЛЬТИМЕТР", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                if (isMeter)
+                {
+                    if (slot.buttonRenderer != null && slot.buttonRenderer.transform.parent != null && slot.buttonRenderer.transform.parent.gameObject != radialMenuRoot)
+                    {
+                        slot.buttonRenderer.transform.parent.gameObject.SetActive(false);
+                    }
+                    else if (slot.buttonRenderer != null)
+                    {
+                        slot.buttonRenderer.gameObject.SetActive(false);
+                    }
+                    if (slot.grabbable != null)
+                    {
+                        if (slot.grabbable.BeingHeld) slot.grabbable.DropItem(false, true);
+                        slot.grabbable.gameObject.SetActive(false);
+                    }
+                    continue;
+                }
+
+                kept.Add(slot);
+                keptHeld.Add(_wasHeld != null && i < _wasHeld.Length && _wasHeld[i]);
+                keptUsed.Add(_usedByPlayer != null && i < _usedByPlayer.Length && _usedByPlayer[i]);
+            }
+
+            if (kept.Count == toolSlots.Length) return;
+
+            toolSlots = kept.ToArray();
+            _wasHeld = keptHeld.ToArray();
+            _usedByPlayer = keptUsed.ToArray();
+            ClearAllHover();
+
+            // Re-index buttons and arrange neatly in a circle (preserve scene radius)
+            float radius = 0.36f;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                Transform btnRoot = GetSlotButtonRoot(i);
+                if (btnRoot == null) continue;
+                var slotBtn = btnRoot.GetComponentInChildren<VRPomogatorSlotButton>(true);
+                if (slotBtn != null) slotBtn.Configure(this, false, i);
+
+                float angleDeg = 90f - (360f / Mathf.Max(1, toolSlots.Length)) * i;
+                float rad = angleDeg * Mathf.Deg2Rad;
+                btnRoot.localPosition = new Vector3(Mathf.Cos(rad) * radius, Mathf.Sin(rad) * radius, btnRoot.localPosition.z);
+            }
+
+            RefreshAllSlotVisuals();
+        }
+
+        public void GetUnstowedUsedTools(System.Collections.Generic.List<PomogatorToolSlot> outList)
+        {
+            if (outList == null) return;
+            outList.Clear();
+            if (toolSlots == null || _usedByPlayer == null) return;
+            for (int i = 0; i < toolSlots.Length && i < _usedByPlayer.Length; i++)
+            {
+                var slot = toolSlots[i];
+                if (slot == null || slot.grabbable == null || !_usedByPlayer[i]) continue;
+                if (slot.grabbable.gameObject.activeInHierarchy)
+                {
+                    outList.Add(slot);
+                }
+            }
+        }
+
+        public bool ForceStowAllUsedToolsForTest()
+        {
+            if (toolSlots == null) return true;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                var slot = toolSlots[i];
+                if (slot == null || slot.grabbable == null) continue;
+                if (!slot.isUnlocked || !slot.grabbable.gameObject.activeInHierarchy) continue;
+                if (slot.grabbable.BeingHeld) slot.grabbable.DropItem(false, true);
+                var fl = slot.grabbable.GetComponent<VRFlashlightTool>();
+                if (fl != null) fl.ForceDetachFromShoulder();
+                slot.grabbable.gameObject.SetActive(false);
+                if (_wasHeld != null && i < _wasHeld.Length) _wasHeld[i] = false;
+            }
+            return true;
+        }
+
         private void InitializeSlots()
         {
             int len = toolSlots != null ? toolSlots.Length : 0;
             _wasHeld = new bool[len];
+            _usedByPlayer = new bool[len];
             for (int i = 0; i < len; i++)
             {
                 if (toolSlots[i] == null) continue;
@@ -315,13 +423,17 @@ namespace MicroRepair.VR
                 if (slot == null || slot.grabbable == null) continue;
 
                 bool held = slot.grabbable.gameObject.activeInHierarchy && slot.grabbable.BeingHeld;
+                if (held && _usedByPlayer != null && i < _usedByPlayer.Length)
+                {
+                    _usedByPlayer[i] = true;
+                }
 
                 // Unlock on first physical pickup
                 if (!slot.isUnlocked && held)
                 {
                     slot.isUnlocked = true;
                     RefreshSlotVisual(i);
-                    ProceduralAudio.Instance.PlaySuccess();
+                    ProceduralAudio.Instance.PlayClick();
                     VRHaptics.PulseBoth(0.65f, 0.55f, 0.12f);
                     FlashScreen("+NEW", flashSuccessColor, 1.3f);
                     EmitFx(slot.grabbable.transform.position, flashSuccessColor);
@@ -351,6 +463,13 @@ namespace MicroRepair.VR
             if (g == null) return;
 
             // 1. Emit vanish FX at tool's previous position
+            if (_usedByPlayer != null && toolSlots != null)
+            {
+                for (int i = 0; i < toolSlots.Length && i < _usedByPlayer.Length; i++)
+                {
+                    if (toolSlots[i] == slot) { _usedByPlayer[i] = true; break; }
+                }
+            }
             if (g.gameObject.activeInHierarchy)
             {
                 EmitFx(g.transform.position, unlockedBtnColor);
@@ -400,7 +519,7 @@ namespace MicroRepair.VR
             }
 
             EmitFx(startPos, flashSuccessColor);
-            ProceduralAudio.Instance.PlaySuccess();
+            ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.45f, 0.4f, 0.08f);
             FlashScreen("GO!", flashSuccessColor, 0.8f);
 
@@ -422,9 +541,18 @@ namespace MicroRepair.VR
             _activeLaunchRoutine = StartCoroutine(ArcLaunchAndHoverRoutine(g, rb, startPos));
         }
 
+        private Camera GetMainCamera()
+        {
+            if (_cachedCam == null || !_cachedCam.isActiveAndEnabled)
+            {
+                _cachedCam = Camera.main;
+            }
+            return _cachedCam;
+        }
+
         private IEnumerator ArcLaunchAndHoverRoutine(Grabbable g, Rigidbody rb, Vector3 startPos)
         {
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             Vector3 targetPos = cam != null
                 ? cam.transform.position + cam.transform.forward * 0.62f - cam.transform.up * 0.08f
                 : startPos + Vector3.forward * 0.5f;
@@ -519,7 +647,7 @@ namespace MicroRepair.VR
 
         private void UpdateDroneFollow()
         {
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             if (cam == null) return;
 
             Vector3 offset = _isMenuOpen ? openMenuOffset : idleShoulderOffset;
@@ -550,6 +678,10 @@ namespace MicroRepair.VR
         private void HandleControls()
         {
             bool togglePressed = WasPcTogglePressed();
+            if (WasPcStowKeyPressed())
+            {
+                TryStowCurrentlyHeldTool();
+            }
 
             if (InputBridge.Instance != null)
             {
@@ -594,7 +726,8 @@ namespace MicroRepair.VR
             }
 
             // PC confirm: E / Left Click confirms the hovered slot (or drone toggle body)
-            if (WasPcSelectPressed() && Camera.main != null)
+            Camera pcCam = GetMainCamera();
+            if (WasPcSelectPressed() && pcCam != null)
             {
                 if (_pcHoveredSlot >= 0)
                 {
@@ -602,11 +735,11 @@ namespace MicroRepair.VR
                     return;
                 }
 
-                Ray ray = new Ray(Camera.main.transform.position, Camera.main.transform.forward);
-                RaycastHit[] hits = Physics.RaycastAll(ray, pcInteractDistance, ~0, QueryTriggerInteraction.Collide);
-                for (int i = 0; i < hits.Length; i++)
+                Ray ray = new Ray(pcCam.transform.position, pcCam.transform.forward);
+                int hitCount = Physics.RaycastNonAlloc(ray, _pcRayHits, pcInteractDistance, ~0, QueryTriggerInteraction.Collide);
+                for (int i = 0; i < hitCount; i++)
                 {
-                    var btn = hits[i].collider.GetComponent<VRPomogatorSlotButton>();
+                    var btn = _pcRayHits[i].collider.GetComponent<VRPomogatorSlotButton>();
                     if (btn != null && btn.OwnerPomogator == this && btn.IsMenuToggle)
                     {
                         btn.Activate();
@@ -619,17 +752,18 @@ namespace MicroRepair.VR
         private void UpdatePcHover()
         {
             int foundSlot = -1;
-            if (Camera.main != null)
+            Camera pcCam = GetMainCamera();
+            if (pcCam != null)
             {
-                Ray ray = new Ray(Camera.main.transform.position, Camera.main.transform.forward);
-                RaycastHit[] hits = Physics.RaycastAll(ray, pcInteractDistance, ~0, QueryTriggerInteraction.Collide);
+                Ray ray = new Ray(pcCam.transform.position, pcCam.transform.forward);
+                int hitCount = Physics.RaycastNonAlloc(ray, _pcRayHits, pcInteractDistance, ~0, QueryTriggerInteraction.Collide);
                 float bestDist = float.MaxValue;
-                for (int i = 0; i < hits.Length; i++)
+                for (int i = 0; i < hitCount; i++)
                 {
-                    var btn = hits[i].collider.GetComponent<VRPomogatorSlotButton>();
-                    if (btn != null && btn.OwnerPomogator == this && !btn.IsMenuToggle && hits[i].distance < bestDist)
+                    var btn = _pcRayHits[i].collider.GetComponent<VRPomogatorSlotButton>();
+                    if (btn != null && btn.OwnerPomogator == this && !btn.IsMenuToggle && _pcRayHits[i].distance < bestDist)
                     {
-                        bestDist = hits[i].distance;
+                        bestDist = _pcRayHits[i].distance;
                         foundSlot = btn.SlotIndex;
                     }
                 }
@@ -663,7 +797,10 @@ namespace MicroRepair.VR
         private Transform GetSlotButtonRoot(int index)
         {
             var r = toolSlots[index]?.buttonRenderer;
-            return (r != null && r.transform.parent != null) ? r.transform.parent : null;
+            if (r == null) return null;
+            return (r.transform.parent != null && r.transform.parent.gameObject != radialMenuRoot)
+                ? r.transform.parent
+                : r.transform;
         }
 
         private static bool WasVrConfirmPressed(ControllerHand hand)
@@ -782,6 +919,41 @@ namespace MicroRepair.VR
             var main = fxParticles.main;
             main.startColor = col;
             fxParticles.Emit(16);
+        }
+
+        private void TryStowCurrentlyHeldTool()
+        {
+            if (toolSlots == null) return;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                var slot = toolSlots[i];
+                if (slot == null || slot.grabbable == null || !slot.isUnlocked) continue;
+                if (!slot.grabbable.gameObject.activeInHierarchy || !slot.grabbable.BeingHeld) continue;
+                var fl = slot.grabbable.GetComponent<VRFlashlightTool>();
+                if (fl != null) fl.ForceDetachFromShoulder();
+                slot.grabbable.DropItem(false, true);
+                EmitFx(slot.grabbable.transform.position, unlockedBtnColor);
+                slot.grabbable.gameObject.SetActive(false);
+                ProceduralAudio.Instance.PlayClick();
+                FlashScreen("OK", unlockedBtnColor, 0.7f);
+                PCRepairGameManager.Instance?.NotifyRepairProgress($"Убрано в Помогатор: {slot.displayName}");
+                return;
+            }
+        }
+
+        private static bool WasPcStowKeyPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null &&
+                UnityEngine.InputSystem.Keyboard.current.tKey.wasPressedThisFrame)
+            {
+                return true;
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKeyDown(KeyCode.T)) return true;
+#endif
+            return false;
         }
 
         private static bool WasPcTogglePressed()

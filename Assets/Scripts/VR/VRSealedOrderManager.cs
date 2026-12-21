@@ -196,40 +196,11 @@ namespace MicroRepair.VR
 
         public string GetRamStatusLine()
         {
-            if (smallRamTask != null && smallRamTask.IsCompleted)
-            {
-                return "<color=#4cd137>[✓] 7. ОЗУ установлена</color>";
-            }
-
-            if (!isSealedOrder)
-            {
-                return "[ ] 7. ОЗУ (слот A2)";
-            }
-
-            if (beaconFlag == null || !beaconFlag.IsPlanted)
-            {
-                return "[ ] 7. ОЗУ: поставь флаг-маяк";
-            }
-
-            if (macroTeleportUrn == null || !macroTeleportUrn.IsRamTeleported)
-            {
-                return "[ ] 7. ОЗУ: кинь в урну";
-            }
-
-            if (ramWinch != null && ramWinch.IsActivated)
-            {
-                if (ramWinch.Phase == WinchPhase.Hoisting)
-                {
-                    return $"[ ] 7. ОЗУ: подтяни лебёдкой ({Mathf.RoundToInt(ramWinch.HoistProgress * 100f)}%)";
-                }
-                if (ramWinch.Phase == WinchPhase.Lowering)
-                {
-                    return $"[ ] 7. ОЗУ: опусти в слот ({Mathf.RoundToInt(ramWinch.LowerProgress * 100f)}%)";
-                }
-            }
-
-            int pct = ramWinch != null ? Mathf.RoundToInt(ramWinch.Progress * 100f) : 0;
-            return $"[ ] 7. ОЗУ: лебёдка ({pct}%)";
+            bool seated = (smallRamTask != null && smallRamTask.IsCompleted) ||
+                          (PCRepairGameManager.Instance != null && PCRepairGameManager.Instance.IsRamSeated);
+            return seated
+                ? "<color=#4cd137>[✓] 4. Установить ОЗУ</color>"
+                : "[ ] 4. Установить ОЗУ";
         }
 
         private bool IsRamLockedInside()

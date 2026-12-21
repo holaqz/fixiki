@@ -60,10 +60,19 @@ namespace MicroRepair.VR
         private float _lastWarnTime = -10f;
         private bool _hasPrevHandAngle;
         private float _prevHandAngle;
+        private VRTeleportBeaconFlag _beaconFlag;
+        private Grabbable _collapsedWinchPack;
+        private Material _packMat;
+        private Material _handleMat;
+        private bool _handleEmissionEnabled;
+        private bool _isDismantled;
+        private static readonly int HandleEmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public WinchPhase Phase => _phase;
         public bool IsActivated => _phase != WinchPhase.Idle;
         public bool IsCompleted => _phase == WinchPhase.Completed;
+        public bool IsDismantled => _isDismantled;
+        public Grabbable CollapsedWinchPack => _collapsedWinchPack;
         public float HoistProgress => _hoistProgress;
         public float LowerProgress => _lowerProgress;
         public float Progress
@@ -84,6 +93,34 @@ namespace MicroRepair.VR
 
         private void Update()
         {
+            if (_phase == WinchPhase.Completed && !_isDismantled)
+            {
+                if (handleRenderer != null)
+                {
+                    if (_handleMat == null)
+                    {
+                        _handleMat = Application.isPlaying ? handleRenderer.material : handleRenderer.sharedMaterial;
+                    }
+                    if (_handleMat != null)
+                    {
+                        if (!_handleEmissionEnabled)
+                        {
+                            _handleMat.EnableKeyword("_EMISSION");
+                            _handleEmissionEnabled = true;
+                        }
+                        float pulse = 0.6f + 0.7f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5.0f));
+                        _handleMat.SetColor(HandleEmissionColorId, new Color(0.18f, 0.88f, 1.0f) * pulse);
+                    }
+                }
+                bool vrGrab = crankGrabbable != null && crankGrabbable.BeingHeld;
+                bool pcPress = CanOperateFromPc() && WasEKeyPressedThisFrame();
+                if (vrGrab || pcPress)
+                {
+                    DismantleWinch();
+                }
+                return;
+            }
+
             if (_phase == WinchPhase.Idle || _phase == WinchPhase.Completed || _ramTransform == null)
             {
                 return;
@@ -146,6 +183,8 @@ namespace MicroRepair.VR
             mastPulleyAnchor = mastPulley;
             pulleyAnchor = pulley;
             cableOrigin = origin;
+            _handleMat = null;
+            _handleEmissionEnabled = false;
             cableRenderer = line;
             handleRenderer = handleRend;
             progressLabel = label;
@@ -318,8 +357,16 @@ namespace MicroRepair.VR
         private bool CanOperateFromPc()
         {
             bool isSmall = PCRepairGameManager.Instance == null || PCRepairGameManager.Instance.CurrentScaleMode == PlayerScaleMode.SmallFixik;
-            bool nearWinch = isSmall && Camera.main != null && crankPivot != null
-                && Vector3.Distance(Camera.main.transform.position, crankPivot.position) <= pcOperateRadius;
+            float range = Mathf.Max(pcOperateRadius, 3.2f);
+            bool nearWinch = false;
+            if (isSmall && Camera.main != null)
+            {
+                Vector3 camPos = Camera.main.transform.position;
+                if (crankPivot != null && Vector3.Distance(camPos, crankPivot.position) <= range)
+                    nearWinch = true;
+                else if (Vector3.Distance(camPos, transform.position) <= range)
+                    nearWinch = true;
+            }
             return nearWinch || (crankGrabbable != null && crankGrabbable.BeingHeld);
         }
 
@@ -455,9 +502,137 @@ namespace MicroRepair.VR
                 smallRamTask.CompleteFromWinch();
             }
 
+            if (_beaconFlag == null)
+            {
+                _beaconFlag = FindFirstObjectByType<VRTeleportBeaconFlag>(FindObjectsInactive.Include);
+            }
+            _beaconFlag?.UnlockForCleanup();
+
+            if (crankGrabbable != null)
+            {
+                crankGrabbable.enabled = true;
+            }
+
             RefreshVisuals();
-            ProceduralAudio.Instance.PlaySuccess();
+            ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.85f, 0.7f, 0.16f);
+        }
+
+        public bool ForceDismantleForTest()
+        {
+            if (_isDismantled) return true;
+            if (_phase != WinchPhase.Completed) return false;
+            DismantleWinch();
+            return _isDismantled;
+        }
+
+        private void DismantleWinch()
+        {
+            if (_isDismantled) return;
+            _isDismantled = true;
+
+            if (crankGrabbable != null && crankGrabbable.BeingHeld)
+            {
+                crankGrabbable.DropItem(false, true);
+            }
+            if (cableRenderer != null)
+            {
+                cableRenderer.enabled = false;
+            }
+
+            Vector3 spawnPos = transform.position + Vector3.up * 0.45f;
+            GameObject pack = new GameObject("VR_Collapsed_Winch_Pack");
+            pack.transform.position = spawnPos;
+            int grabLayer = LayerMask.NameToLayer("Grabbable");
+            if (grabLayer >= 0) pack.layer = grabLayer;
+
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            body.name = "Pack_Body";
+            body.transform.SetParent(pack.transform, false);
+            body.transform.localScale = new Vector3(0.42f, 0.24f, 0.34f);
+            var bodyCol = body.GetComponent<Collider>();
+            if (bodyCol != null) Destroy(bodyCol);
+            var bodyRend = body.GetComponent<Renderer>();
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (bodyRend != null && lit != null)
+            {
+                _packMat = new Material(lit);
+                _packMat.color = new Color(0.95f, 0.68f, 0.16f);
+                if (_packMat.HasProperty("_BaseColor")) _packMat.SetColor("_BaseColor", _packMat.color);
+                if (_packMat.HasProperty("_Metallic")) _packMat.SetFloat("_Metallic", 0.55f);
+                bodyRend.sharedMaterial = _packMat;
+            }
+
+            var spool = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            spool.name = "Pack_Spool";
+            spool.transform.SetParent(pack.transform, false);
+            spool.transform.localPosition = new Vector3(0f, 0.14f, 0f);
+            spool.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            spool.transform.localScale = new Vector3(0.18f, 0.14f, 0.18f);
+            var spoolCol = spool.GetComponent<Collider>();
+            if (spoolCol != null) Destroy(spoolCol);
+
+            var col = pack.AddComponent<BoxCollider>();
+            col.size = new Vector3(0.48f, 0.36f, 0.40f);
+            var rb = pack.AddComponent<Rigidbody>();
+            rb.mass = 0.6f;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            rb.useGravity = true;
+            rb.isKinematic = false;
+
+            var grab = pack.AddComponent<Grabbable>();
+            grab.GrabButton = GrabButton.Grip;
+            grab.Grabtype = HoldType.HoldDown;
+            grab.GrabPhysics = GrabPhysics.Kinematic;
+            grab.ParentToHands = false;
+            grab.GrabMechanic = GrabType.Precise;
+            grab.RemoteGrabbable = true;
+            grab.RemoteGrabDistance = 2.0f;
+            grab.CanBeSnappedToSnapZone = true;
+            grab.ForceDisableKinematicOnDrop = true;
+
+            var tag = pack.AddComponent<VRDisposableItemTag>();
+            tag.category = DisposableCategory.CollapsedWinch;
+            tag.displayName = "свёрнутая лебёдка";
+            _collapsedWinchPack = grab;
+
+            var mgr = PCRepairGameManager.Instance;
+            mgr?.CleanupManager?.RegisterDisposable(pack, DisposableCategory.CollapsedWinch, "свёрнутая лебёдка");
+            FindFirstObjectByType<VRItemSafetyRespawn>()?.RegisterItem(grab);
+
+            // Hide winch frame visuals now that it is folded into a pack
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                transform.GetChild(i).gameObject.SetActive(false);
+            }
+
+            ProceduralAudio.Instance.PlayClick();
+            VRHaptics.PulseBoth(0.6f, 0.5f, 0.10f);
+            mgr?.NotifyRepairProgress("Лебёдка свёрнута — отправь в обратный телепорт!");
+        }
+
+        private void OnDestroy()
+        {
+            if (_packMat != null)
+            {
+                Destroy(_packMat);
+                _packMat = null;
+            }
+        }
+
+        private static bool WasEKeyPressedThisFrame()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null &&
+                UnityEngine.InputSystem.Keyboard.current.eKey.wasPressedThisFrame)
+            {
+                return true;
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKeyDown(KeyCode.E)) return true;
+#endif
+            return false;
         }
 
         private void UpdateCableVisual()
@@ -492,7 +667,9 @@ namespace MicroRepair.VR
                 switch (_phase)
                 {
                     case WinchPhase.Completed:
-                        progressLabel.text = "ЛЕБЁДКА ОЗУ\nЗАТЯНУТА ✓";
+                        progressLabel.text = _isDismantled
+                            ? "ЛЕБЁДКА СВЁРНУТА"
+                            : "ЛЕБЁДКА ОЗУ ✓\nСверни [E / Захват]";
                         break;
                     case WinchPhase.Hoisting:
                         progressLabel.text = $"ПОДТЯНИ К СЛОТУ\n{Mathf.RoundToInt(_hoistProgress * 100f)}% [E / Колёсико ↑]";
@@ -514,7 +691,7 @@ namespace MicroRepair.VR
                     Color c;
                     if (_phase == WinchPhase.Completed)
                     {
-                        c = new Color(0.15f, 0.95f, 0.45f);
+                        c = new Color(0.18f, 0.88f, 1.0f);
                     }
                     else if (_phase == WinchPhase.Hoisting)
                     {

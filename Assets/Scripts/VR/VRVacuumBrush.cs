@@ -18,6 +18,8 @@ namespace MicroRepair.VR
         [SerializeField] private float nozzleRadius = 0.28f;
 
         private readonly List<DustPile> _dustInZone = new List<DustPile>();
+        private readonly List<DustPile> _scratchDust = new List<DustPile>(8);
+        private readonly Collider[] _overlapBuffer = new Collider[24];
         private bool _isSuckingNow;
 
         private void Awake()
@@ -90,35 +92,32 @@ namespace MicroRepair.VR
         public bool CleanNearbyDust(float deltaTime)
         {
             Vector3 center = nozzleTrigger != null ? nozzleTrigger.transform.TransformPoint(nozzleTrigger.center) : transform.position;
-            var hits = Physics.OverlapSphere(center, nozzleRadius, ~0, QueryTriggerInteraction.Collide);
-            bool hasDirtyDust = false;
-            foreach (var hit in hits)
+            int hitCount = Physics.OverlapSphereNonAlloc(center, nozzleRadius, _overlapBuffer, ~0, QueryTriggerInteraction.Collide);
+            _scratchDust.Clear();
+            for (int i = 0; i < hitCount; i++)
             {
+                Collider hit = _overlapBuffer[i];
+                if (hit == null) continue;
                 var dust = hit.GetComponentInParent<DustPile>();
-                if (dust != null && !dust.IsCleaned)
+                if (dust != null && !dust.IsCleaned && !_scratchDust.Contains(dust))
                 {
-                    hasDirtyDust = true;
-                    break;
+                    _scratchDust.Add(dust);
                 }
             }
 
-            if (hasDirtyDust && PCRepairGameManager.Instance != null && PCRepairGameManager.Instance.BlockIfLivePower(grabbable, center))
+            if (_scratchDust.Count == 0) return false;
+
+            if (PCRepairGameManager.Instance != null && PCRepairGameManager.Instance.BlockIfLivePower(grabbable, center))
             {
                 StopLoopingAudio();
                 return false;
             }
 
-            bool any = false;
-            foreach (var hit in hits)
+            for (int i = 0; i < _scratchDust.Count; i++)
             {
-                var dust = hit.GetComponentInParent<DustPile>();
-                if (dust != null && !dust.IsCleaned)
-                {
-                    dust.Clean(cleanRate * deltaTime);
-                    any = true;
-                }
+                _scratchDust[i].Clean(cleanRate * deltaTime);
             }
-            return any;
+            return true;
         }
 
         private void OnTriggerEnter(Collider other)

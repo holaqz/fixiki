@@ -24,9 +24,15 @@ namespace MicroRepair.VR
         private bool _isHeating;
         private float _lastBurnTime = -10f;
         private Grabber[] _cachedGrabbers;
+        private readonly Collider[] _overlapBuffer = new Collider[16];
         private bool _tipGlowInitialized;
         private bool _lastTipActive;
         private bool _lastTipHeating;
+
+        public bool IsHeldByPlayer => grabbable != null && grabbable.enabled && grabbable.BeingHeld;
+        public Vector3 TipWorldPosition => tipPoint != null ? tipPoint.position : transform.position;
+        public ControllerHand HoldingHand => VRHaptics.GetHoldingHand(grabbable);
+        public Grabbable Grabbable => grabbable;
 
         private void Awake()
         {
@@ -171,9 +177,11 @@ namespace MicroRepair.VR
                     return true;
                 }
             }
-            var hits = Physics.OverlapSphere(center, tipRadius, ~0, QueryTriggerInteraction.Collide);
-            foreach (var hit in hits)
+            int hitCount = Physics.OverlapSphereNonAlloc(center, tipRadius, _overlapBuffer, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < hitCount; i++)
             {
+                Collider hit = _overlapBuffer[i];
+                if (hit == null) continue;
                 var station = hit.GetComponentInParent<VRCapacitorRepairStation>();
                 if (station != null && station.Capacitor != null)
                 {

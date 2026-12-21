@@ -42,7 +42,7 @@ namespace MicroRepair.VR
         public void CacheTrackedItems()
         {
             _tracked.Clear();
-            var all = Resources.FindObjectsOfTypeAll<Grabbable>();
+            var all = FindObjectsByType<Grabbable>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             for (int i = 0; i < all.Length; i++)
             {
                 Grabbable g = all[i];
@@ -76,6 +76,25 @@ namespace MicroRepair.VR
             return RecoverFallenItems() > 0;
         }
 
+        public void RegisterItem(Grabbable g)
+        {
+            if (g == null || !g.gameObject.scene.IsValid()) return;
+            for (int i = 0; i < _tracked.Count; i++)
+            {
+                if (_tracked[i].grabbable == g) return;
+            }
+            Rigidbody rb = g.GetComponent<Rigidbody>();
+            if (rb == null) return;
+            _tracked.Add(new TrackedItem
+            {
+                grabbable = g,
+                rigidbody = rb,
+                startPos = g.transform.position,
+                startRot = g.transform.rotation,
+                startParent = g.transform.parent
+            });
+        }
+
         private int RecoverFallenItems()
         {
             int recovered = 0;
@@ -85,17 +104,30 @@ namespace MicroRepair.VR
                 Grabbable g = item.grabbable;
                 if (g == null || !g.gameObject.activeInHierarchy || !g.enabled || g.BeingHeld) continue;
 
+                Vector3 p = g.transform.position;
+                bool fellBelow = p.y < fallThresholdY;
+                bool inGiantBounds = p.x >= -30f && p.x <= 48f && p.z >= -48f && p.z <= 38f;
+                bool inWorkshopBounds = p.x >= 134f && p.x <= 166f && p.z >= -18f && p.z <= 18f;
+                if (!fellBelow && (inGiantBounds || inWorkshopBounds)) continue;
+
                 var fuse = g.GetComponent<VRFuseItem>();
                 if (fuse != null && fuse.IsSeatedInSlot) continue;
 
                 var flag = g.GetComponent<VRTeleportBeaconFlag>();
                 if (flag != null && (flag.IsPlanted || flag.IsLockedByTeleport)) continue;
 
-                Vector3 p = g.transform.position;
-                bool fellBelow = p.y < fallThresholdY;
-                bool inGiantBounds = p.x >= -30f && p.x <= 48f && p.z >= -48f && p.z <= 38f;
-                bool inWorkshopBounds = p.x >= 134f && p.x <= 166f && p.z >= -18f && p.z <= 18f;
-                if (!fellBelow && (inGiantBounds || inWorkshopBounds)) continue;
+                var disposable = g.GetComponent<VRDisposableItemTag>();
+                if (disposable != null && disposable.isDisposed) continue;
+
+                var psuPart = g.GetComponent<VRPsuComponentPart>();
+                if (psuPart != null && psuPart.SeatedSlot != null) continue;
+
+                if (psuPart != null)
+                {
+                    psuPart.ReturnToTray();
+                    recovered++;
+                    continue;
+                }
 
                 Transform targetParent = (item.startParent != null && item.startParent.gameObject.activeInHierarchy)
                     ? item.startParent

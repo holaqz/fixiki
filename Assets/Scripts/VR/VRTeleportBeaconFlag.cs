@@ -25,10 +25,13 @@ namespace MicroRepair.VR
         [SerializeField] private float ramCenterHeight = 1.65f;
 
         private bool _wasHeld;
+        private bool _readyForCleanup;
         private Material _footprintMat;
+        private readonly Collider[] _overlapBuffer = new Collider[24];
 
         public bool IsPlanted { get; private set; }
         public bool IsLockedByTeleport { get; private set; }
+        public bool IsReadyForCleanup => _readyForCleanup;
         public Vector3 PlantedPos { get; private set; }
 
         private void Awake()
@@ -52,6 +55,13 @@ namespace MicroRepair.VR
             if (IsLockedByTeleport)
             {
                 if (footprintPreview != null && footprintPreview.activeSelf) footprintPreview.SetActive(false);
+                return;
+            }
+
+            if (_readyForCleanup)
+            {
+                if (footprintPreview != null && footprintPreview.activeSelf) footprintPreview.SetActive(false);
+                if (beaconBeam != null && beaconBeam.activeSelf) beaconBeam.SetActive(false);
                 return;
             }
 
@@ -126,6 +136,32 @@ namespace MicroRepair.VR
             }
         }
 
+        public void UnlockForCleanup()
+        {
+            IsLockedByTeleport = false;
+            IsPlanted = false;
+            _readyForCleanup = true;
+            _wasHeld = false;
+            if (footprintPreview != null) footprintPreview.SetActive(false);
+            if (beaconBeam != null) beaconBeam.SetActive(false);
+            if (grabbable != null)
+            {
+                grabbable.enabled = true;
+                grabbable.CanBeSnappedToSnapZone = true;
+                grabbable.ForceDisableKinematicOnDrop = true;
+            }
+            if (rb != null)
+            {
+                rb.constraints = RigidbodyConstraints.None;
+                rb.isKinematic = false;
+                rb.useGravity = true;
+            }
+            SetBannerColor(new Color(1.0f, 0.72f, 0.14f));
+            var cleanup = PCRepairGameManager.Instance != null ? PCRepairGameManager.Instance.CleanupManager : null;
+            cleanup?.RegisterDisposable(gameObject, DisposableCategory.BeaconFlag, "флаг-маяк");
+            PCRepairGameManager.Instance?.NotifyRepairProgress();
+        }
+
         public bool EvaluatePlacement(Vector3 pos, out string reason)
         {
             if (Mathf.Abs(pos.y) > maxFloorHeight)
@@ -146,16 +182,17 @@ namespace MicroRepair.VR
             }
 
             Vector3 boxCenter = new Vector3(pos.x, ramCenterHeight, pos.z);
-            Collider[] hits = Physics.OverlapBox(
+            int hitCount = Physics.OverlapBoxNonAlloc(
                 boxCenter,
                 ramFootprintHalfExtents,
+                _overlapBuffer,
                 Quaternion.identity,
                 ~0,
                 QueryTriggerInteraction.Ignore);
 
-            for (int i = 0; i < hits.Length; i++)
+            for (int i = 0; i < hitCount; i++)
             {
-                Collider col = hits[i];
+                Collider col = _overlapBuffer[i];
                 if (col == null) continue;
                 if (ShouldIgnoreCollider(col)) continue;
 

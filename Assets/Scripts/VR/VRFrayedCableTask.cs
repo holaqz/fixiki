@@ -260,7 +260,7 @@ namespace MicroRepair.VR
 
             RefreshWrapVisuals();
 
-            ProceduralAudio.Instance.PlaySuccess();
+            ProceduralAudio.Instance.PlayClick();
             if (hand != ControllerHand.None)
             {
                 VRHaptics.Pulse(hand, 0.65f, 0.55f, 0.12f);
