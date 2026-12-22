@@ -406,7 +406,8 @@ namespace MicroRepair.Editor
                 "HDD_Cutout_Seam_Blocker",
                 "Case_Boundary_Colliders",
                 "Blender_Hero_Visual",
-                "Blender_SpinShaft"
+                "Blender_SpinShaft",
+                "Blender_Chest_Lid"
             };
 
             string[] materialProtectedNames =

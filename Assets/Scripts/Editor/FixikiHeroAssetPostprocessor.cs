@@ -6,21 +6,37 @@ using UnityEngine;
 namespace MicroRepair.Editor
 {
     /// <summary>
-    /// Automatically configures optimal PCVR URP import settings for Blender HeroTools textures & FBX models
-    /// the moment the project is opened in Unity Editor.
+    /// Automatically configures optimal PCVR URP import settings for all Blender HeroTools,
+    /// Stage2Parts, and Motherboard textures & FBX models when opened in Unity Editor.
     /// </summary>
     public class FixikiHeroAssetPostprocessor : AssetPostprocessor
     {
-        private const string HeroTexturesRoot = "Assets/Textures/HeroTools/";
-        private const string HeroModelsRoot = "Assets/Models/HeroTools/";
+        private static readonly string[] TextureRoots =
+        {
+            "Assets/Textures/HeroTools/",
+            "Assets/Textures/Motherboard/"
+        };
+
+        private static readonly string[] ModelRoots =
+        {
+            "Assets/Models/HeroTools/",
+            "Assets/Models/Stage2Parts/"
+        };
+
+        private static bool MatchesAny(string path, string[] roots)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            string norm = path.Replace('\\', '/');
+            for (int i = 0; i < roots.Length; i++)
+            {
+                if (norm.StartsWith(roots[i], StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
 
         private void OnPreprocessTexture()
         {
-            if (string.IsNullOrEmpty(assetPath) ||
-                !assetPath.Replace('\\', '/').StartsWith(HeroTexturesRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
+            if (!MatchesAny(assetPath, TextureRoots)) return;
 
             var imp = assetImporter as TextureImporter;
             if (imp == null) return;
@@ -44,17 +60,13 @@ namespace MicroRepair.Editor
             }
 
             imp.wrapMode = TextureWrapMode.Repeat;
-            imp.anisoLevel = 4;
-            imp.maxTextureSize = 1024;
+            imp.anisoLevel = 8;
+            imp.maxTextureSize = 2048;
         }
 
         private void OnPreprocessModel()
         {
-            if (string.IsNullOrEmpty(assetPath) ||
-                !assetPath.Replace('\\', '/').StartsWith(HeroModelsRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
+            if (!MatchesAny(assetPath, ModelRoots)) return;
 
             var imp = assetImporter as ModelImporter;
             if (imp == null) return;

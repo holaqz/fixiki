@@ -5,24 +5,33 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using MicroRepair.VR;
 
 namespace MicroRepair.Editor
 {
     /// <summary>
-    /// Imports Blender Stylized PBR hero models & micro-detail textures, creates shared URP/Lit
-    /// materials, and non-destructively applies them to VR_Pomogator_Drone and all 7 handheld VR tools
-    /// in SampleScene.unity while preserving 100% of existing colliders, GrabPoints, SnapZones, and scripts.
+    /// Unified idempotent Unity 6 URP visual upgrade pipeline for Fixiki (main branch):
+    /// - Stage 1: Pomogator Drone (+ radial holo-pucks & wing FX) + all 7 VR handheld tools
+    /// - Stage 2: Capacitors (healthy/broken), Glass Fuses (5A/10A/16A), Golden Transistors,
+    ///            Giant & Macro RAM Sticks, 8-Pin & 4-Pin Power Plugs, 10 Curved 7-Blade Fan Rotors,
+    ///            Engineer Workbench & Reverse Teleport Portal
+    /// - Stage 3: Seamless PBR Motherboard PCB (Albedo/Normal/MetallicSmoothness), Reflection Probes,
+    ///            and Pixar-Fixiki ACES/Bloom/ColorAdjustments URP Volume polish.
+    /// Non-destructive: preserves 100% of existing colliders, GrabPoints, SnapZones, triggers, and scripts.
     /// </summary>
     public static class FixikiBlenderVisualsApplier
     {
-        private const string ModelsDir = "Assets/Models/HeroTools";
-        private const string TexturesDir = "Assets/Textures/HeroTools";
+        private const string HeroModelsDir = "Assets/Models/HeroTools";
+        private const string Stage2ModelsDir = "Assets/Models/Stage2Parts";
+        private const string HeroTexturesDir = "Assets/Textures/HeroTools";
+        private const string MoboTexturesDir = "Assets/Textures/Motherboard";
         private const string MaterialsDir = "Assets/Materials/HeroTools";
         private const string ScenePath = "Assets/Scenes/SampleScene.unity";
+        private const string VolumeProfilePath = "Assets/Settings/SampleSceneProfile.asset";
         private const string VisualChildName = "Blender_Hero_Visual";
 
-        [MenuItem("Tools/MicroRepair/🎨 Применить Blender-модели (Помогатор + Инструменты)", false, 20)]
+        [MenuItem("Tools/MicroRepair/🎨 Применить все Blender-улучшения (Этапы 1–3)", false, 20)]
         public static void ApplyAllInOpenScene()
         {
             ApplyAllInternal(saveScene: true, renderPreviews: false, previewDir: null);
@@ -39,23 +48,42 @@ namespace MicroRepair.Editor
         {
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-            ConfigureHeroTextures();
-            var mats = BuildOrUpdateHeroMaterials();
-            ConfigureHeroFbxImports(mats);
+            ConfigureTextureFolder(HeroTexturesDir);
+            ConfigureTextureFolder(MoboTexturesDir);
+            var mats = BuildOrUpdatePbrMaterials();
+            ConfigureFbxFolder(HeroModelsDir, mats);
+            ConfigureFbxFolder(Stage2ModelsDir, mats);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-            int applied = 0;
-            if (ApplyPomogator(mats)) applied++;
-            if (ApplySolderingIron(mats)) applied++;
-            if (ApplyVacuumBrush(mats)) applied++;
-            if (ApplyFlashlight(mats)) applied++;
-            if (ApplyScrewdriver("VR_Tool_CrossScrewdriver", "Tool_Screwdriver_Cross.fbx", "Cross", mats)) applied++;
-            if (ApplyScrewdriver("VR_Tool_StarScrewdriver", "Tool_Screwdriver_Star.fbx", "Star", mats)) applied++;
-            if (ApplyElectricalTape(mats)) applied++;
-            if (ApplyBeaconFlag(mats)) applied++;
+            // Stage 1: Hero Companion & 7 VR Tools
+            int s1 = 0;
+            if (ApplyPomogator(mats)) s1++;
+            if (ApplySolderingIron()) s1++;
+            if (ApplyVacuumBrush()) s1++;
+            if (ApplyFlashlight()) s1++;
+            if (ApplyScrewdriver("VR_Tool_CrossScrewdriver", "Tool_Screwdriver_Cross.fbx")) s1++;
+            if (ApplyScrewdriver("VR_Tool_StarScrewdriver", "Tool_Screwdriver_Star.fbx")) s1++;
+            if (ApplyElectricalTape()) s1++;
+            if (ApplyBeaconFlag()) s1++;
 
+            // Stage 2: Repair Parts, Collectibles, Fans & Stations
+            int s2 = 0;
+            s2 += ApplyCapacitors();
+            s2 += ApplyFuses(mats);
+            s2 += ApplyGoldenTransistors();
+            s2 += ApplyRamSticks();
+            s2 += ApplyPowerPlugs();
+            s2 += ApplyFanRotors();
+            if (ApplyWorkbench()) s2++;
+            if (ApplyReversePortal()) s2++;
+            if (ApplyTeleportUrn()) s2++;
+            if (ApplyStarChest()) s2++;
+
+            // Stage 3: Motherboard PCB PBR, Palette Tuning, Reflection Probes & ACES/Bloom Post-Processing
+            ApplyMotherboardPcbPbr(mats);
+            UpgradeVolumePostProcessing();
             EnsureReflectionProbes();
 
             if (saveScene)
@@ -66,7 +94,7 @@ namespace MicroRepair.Editor
                 EditorSceneManager.SaveScene(scene);
             }
 
-            Debug.Log($"[FixikiBlenderVisualsApplier] Applied Blender Stylized PBR models to {applied}/8 hero objects.");
+            Debug.Log($"[FixikiBlenderVisualsApplier] COMPLETE! Stage1={s1}/8 hero tools, Stage2={s2} parts/fans/stations, Stage3=PCB+ACES+Probes.");
 
             if (renderPreviews && !string.IsNullOrEmpty(previewDir))
             {
@@ -82,24 +110,19 @@ namespace MicroRepair.Editor
             for (int i = 1; i < parts.Length; i++)
             {
                 string next = cur + "/" + parts[i];
-                if (!AssetDatabase.IsValidFolder(next))
-                {
-                    AssetDatabase.CreateFolder(cur, parts[i]);
-                }
+                if (!AssetDatabase.IsValidFolder(next)) AssetDatabase.CreateFolder(cur, parts[i]);
                 cur = next;
             }
         }
 
-        private static void ConfigureHeroTextures()
+        private static void ConfigureTextureFolder(string dir)
         {
-            if (!AssetDatabase.IsValidFolder(TexturesDir)) return;
-            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { TexturesDir });
-            foreach (string guid in guids)
+            if (!AssetDatabase.IsValidFolder(dir)) return;
+            foreach (string guid in AssetDatabase.FindAssets("t:Texture2D", new[] { dir }))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 var imp = AssetImporter.GetAtPath(path) as TextureImporter;
                 if (imp == null) continue;
-
                 string fname = Path.GetFileNameWithoutExtension(path);
                 bool dirty = false;
 
@@ -121,27 +144,30 @@ namespace MicroRepair.Editor
                 }
 
                 if (imp.wrapMode != TextureWrapMode.Repeat) { imp.wrapMode = TextureWrapMode.Repeat; dirty = true; }
-                if (imp.anisoLevel != 4) { imp.anisoLevel = 4; dirty = true; }
-                if (imp.maxTextureSize != 1024) { imp.maxTextureSize = 1024; dirty = true; }
-
+                if (imp.anisoLevel != 8) { imp.anisoLevel = 8; dirty = true; }
+                if (imp.maxTextureSize != 2048) { imp.maxTextureSize = 2048; dirty = true; }
                 if (dirty) imp.SaveAndReimport();
             }
         }
 
-        private static Dictionary<string, Material> BuildOrUpdateHeroMaterials()
+        private static Dictionary<string, Material> BuildOrUpdatePbrMaterials()
         {
             EnsureFolder(MaterialsDir);
             Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 
-            var texMetalN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_BrushedMetal_N.png");
-            var texMetalMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_BrushedMetal_MS.png");
-            var texRubberN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_KnurledRubber_N.png");
-            var texRubberMS = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_KnurledRubber_MS.png");
-            var texPlastN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_SoftTouchPlastic_N.png");
-            var texPlastMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_SoftTouchPlastic_MS.png");
-            var texNylonN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_WovenNylon_N.png");
-            var texKraftA   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_KraftCardboard_A.png");
-            var texKraftN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/T_KraftCardboard_N.png");
+            var texMetalN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_BrushedMetal_N.png");
+            var texMetalMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_BrushedMetal_MS.png");
+            var texRubberN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_KnurledRubber_N.png");
+            var texRubberMS = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_KnurledRubber_MS.png");
+            var texPlastN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_SoftTouchPlastic_N.png");
+            var texPlastMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_SoftTouchPlastic_MS.png");
+            var texNylonN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_WovenNylon_N.png");
+            var texKraftA   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_KraftCardboard_A.png");
+            var texKraftN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_KraftCardboard_N.png");
+
+            var texPcbA     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{MoboTexturesDir}/T_Motherboard_PCB_A.png");
+            var texPcbN     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{MoboTexturesDir}/T_Motherboard_PCB_N.png");
+            var texPcbMS    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{MoboTexturesDir}/T_Motherboard_PCB_MS.png");
 
             var dict = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
 
@@ -150,7 +176,7 @@ namespace MicroRepair.Editor
                 Texture2D normalMap = null, float bumpScale = 0.35f,
                 Texture2D msMap = null, Texture2D albedoMap = null,
                 string emissionHex = null, float emissionMult = 0f,
-                bool transparent = false, float alpha = 1f, float tiling = 1f)
+                bool transparent = false, float alpha = 1f, Vector2? tiling = null)
             {
                 string path = $"{MaterialsDir}/{name}.mat";
                 var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -165,13 +191,14 @@ namespace MicroRepair.Editor
                     mat.shader = litShader;
                 }
 
+                Vector2 tile = tiling ?? Vector2.one;
                 ColorUtility.TryParseHtmlString(hex, out Color baseCol);
                 baseCol.a = alpha;
 
                 mat.SetColor("_BaseColor", baseCol);
                 mat.SetColor("_Color", baseCol);
                 mat.SetTexture("_BaseMap", albedoMap);
-                if (albedoMap != null) mat.SetTextureScale("_BaseMap", new Vector2(tiling, tiling));
+                if (albedoMap != null) mat.SetTextureScale("_BaseMap", tile);
 
                 mat.SetFloat("_Metallic", metallic);
                 mat.SetFloat("_Smoothness", smoothness);
@@ -179,7 +206,7 @@ namespace MicroRepair.Editor
                 if (msMap != null)
                 {
                     mat.EnableKeyword("_METALLICSPECGLOSSMAP");
-                    mat.SetTextureScale("_MetallicGlossMap", new Vector2(tiling, tiling));
+                    mat.SetTextureScale("_MetallicGlossMap", tile);
                 }
                 else
                 {
@@ -191,7 +218,7 @@ namespace MicroRepair.Editor
                     mat.SetTexture("_BumpMap", normalMap);
                     mat.SetFloat("_BumpScale", bumpScale);
                     mat.EnableKeyword("_NORMALMAP");
-                    mat.SetTextureScale("_BumpMap", new Vector2(tiling, tiling));
+                    mat.SetTextureScale("_BumpMap", tile);
                 }
                 else
                 {
@@ -238,41 +265,56 @@ namespace MicroRepair.Editor
                 return mat;
             }
 
-            // Pixar-Fixiki Stylized PBR Material Library
-            Make("M_Hero_CeramicWhite",   "#E9EFF5", 0.04f, 0.66f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_SlateDark",      "#252D38", 0.22f, 0.56f, texPlastN,  0.28f, null,       null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_RubberGrip",     "#1A1F26", 0.00f, 0.26f, texRubberN, 0.72f, texRubberMS,null, null, 0f, false, 1f, 2.2f);
-            Make("M_Hero_CyanAccent",     "#18BFE8", 0.10f, 0.68f, texPlastN,  0.18f, texPlastMS, null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_CyanGlow",       "#24DCFF", 0.00f, 0.80f, null,       0.00f, null,       null, "#24DCFF", 2.2f);
-            Make("M_Hero_OrangeAccent",   "#F2681A", 0.05f, 0.64f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_BlueAccent",     "#1F6FE5", 0.05f, 0.64f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_YellowAccent",   "#F5C024", 0.08f, 0.62f, texPlastN,  0.20f, texPlastMS, null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_Copper",         "#DC7A3C", 0.92f, 0.74f, texMetalN,  0.26f, texMetalMS, null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_Brass",          "#DFB145", 0.92f, 0.72f, texMetalN,  0.24f, texMetalMS, null, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_BrushedSteel",   "#C8D2DC", 0.92f, 0.76f, texMetalN,  0.32f, texMetalMS, null, null, 0f, false, 1f, 2.2f);
+            Vector2 t2 = new Vector2(2f, 2f);
+            // Core Stage 1 & 2 Stylized PBR Library
+            Make("M_Hero_CeramicWhite",   "#E9EFF5", 0.04f, 0.66f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_SlateDark",      "#252D38", 0.22f, 0.56f, texPlastN,  0.28f, null,       null, null, 0f, false, 1f, t2);
+            Make("M_Hero_RubberGrip",     "#1A1F26", 0.00f, 0.26f, texRubberN, 0.72f, texRubberMS,null, null, 0f, false, 1f, new Vector2(2.2f, 2.2f));
+            Make("M_Hero_CyanAccent",     "#18BFE8", 0.10f, 0.68f, texPlastN,  0.18f, texPlastMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_CyanGlow",       "#24DCFF", 0.00f, 0.80f, null,       0.00f, null,       null, "#24DCFF", 2.0f);
+            Make("M_Hero_OrangeAccent",   "#F2681A", 0.05f, 0.64f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_BlueAccent",     "#1F6FE5", 0.05f, 0.64f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_YellowAccent",   "#F5C024", 0.08f, 0.62f, texPlastN,  0.20f, texPlastMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_RedAccent",      "#E63228", 0.08f, 0.64f, texPlastN,  0.20f, texPlastMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_Copper",         "#DC7A3C", 0.92f, 0.74f, texMetalN,  0.26f, texMetalMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_Brass",          "#DFB145", 0.92f, 0.72f, texMetalN,  0.24f, texMetalMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_Gold24K",        "#FFCE38", 0.96f, 0.84f, texMetalN,  0.14f, null,       null, "#FFB81C", 0.25f, false, 1f, t2);
+            Make("M_Hero_BrushedSteel",   "#C8D2DC", 0.92f, 0.76f, texMetalN,  0.32f, texMetalMS, null, null, 0f, false, 1f, new Vector2(2.2f, 2.2f));
             Make("M_Hero_ChromeMirror",   "#E8EFF6", 0.98f, 0.94f, null,       0.00f, null);
-            Make("M_Hero_DarkOxideMetal", "#3C4450", 0.86f, 0.64f, texMetalN,  0.30f, null,       null, null, 0f, false, 1f, 2.0f);
+            Make("M_Hero_DarkOxideMetal", "#3C4450", 0.86f, 0.64f, texMetalN,  0.30f, null,       null, null, 0f, false, 1f, t2);
             Make("M_Hero_OledGlass",      "#08111A", 0.12f, 0.94f, null,       0.00f, null);
             Make("M_Hero_ClearAcrylic",   "#B8E6FA", 0.04f, 0.92f, null,       0.00f, null,       null, null, 0f, true, 0.34f);
-            Make("M_Hero_BristleCyan",    "#6FDDF5", 0.00f, 0.38f, texNylonN,  0.35f, null,       null, null, 0f, false, 1f, 3.0f);
-            Make("M_Hero_IronTipHot",     "#D49B6A", 0.88f, 0.74f, texMetalN,  0.20f, null,       null, null, 0f, false, 1f, 2.0f);
+            Make("M_Hero_FuseGlass",      "#C6ECFA", 0.04f, 0.94f, null,       0.00f, null,       null, null, 0f, true, 0.38f);
+            Make("M_Hero_BristleCyan",    "#6FDDF5", 0.00f, 0.38f, texNylonN,  0.35f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
+            Make("M_Hero_IronTipHot",     "#D49B6A", 0.88f, 0.74f, texMetalN,  0.20f, null,       null, null, 0f, false, 1f, t2);
             Make("M_Hero_FlashlightLens", "#FFF5D6", 0.00f, 0.88f, null,       0.00f, null,       null, "#FFEFA8", 1.35f);
             Make("M_Hero_AntennaOrb",     "#30E2FF", 0.05f, 0.85f, null,       0.00f, null,       null, "#30E2FF", 1.8f);
             Make("M_Hero_AmberLED",       "#FF9822", 0.00f, 0.80f, null,       0.00f, null,       null, "#FF9822", 2.0f);
             Make("M_Hero_GreenLED",       "#2CE870", 0.00f, 0.80f, null,       0.00f, null,       null, "#2CE870", 1.8f);
             Make("M_Hero_HoloPuck",       "#24AEE8", 0.15f, 0.72f, null,       0.00f, null,       null, "#1898D8", 0.7f);
-            Make("M_Hero_TapeVinylBlue",  "#185BD6", 0.02f, 0.74f, texPlastN,  0.15f, null,       null, null, 0f, false, 1f, 2.5f);
-            Make("M_Hero_KraftCardboard", "#FFFFFF", 0.00f, 0.18f, texKraftN,  0.55f, null,  texKraftA, null, 0f, false, 1f, 2.0f);
-            Make("M_Hero_FlagBanner",     "#FA841A", 0.02f, 0.44f, texNylonN,  0.42f, null,       null, "#FA841A", 1.2f, false, 1f, 2.4f);
+            Make("M_Hero_TapeVinylBlue",  "#185BD6", 0.02f, 0.74f, texPlastN,  0.15f, null,       null, null, 0f, false, 1f, new Vector2(2.5f, 2.5f));
+            Make("M_Hero_KraftCardboard", "#FFFFFF", 0.00f, 0.18f, texKraftN,  0.55f, null,  texKraftA, null, 0f, false, 1f, t2);
+            Make("M_Hero_FlagBanner",     "#FA841A", 0.02f, 0.44f, texNylonN,  0.42f, null,       null, "#FA841A", 1.2f, false, 1f, new Vector2(2.4f, 2.4f));
+
+            // Stage 2 specific materials
+            Make("M_Hero_CapSleeveBlue",  "#1A4FA8", 0.36f, 0.70f, texPlastN,  0.18f, null,       null, null, 0f, false, 1f, t2);
+            Make("M_Hero_CapCharred",     "#22252C", 0.24f, 0.42f, texPlastN,  0.40f, null,       null, null, 0f, false, 1f, t2);
+            Make("M_Hero_CapOozeCrust",   "#6E4420", 0.02f, 0.22f, texKraftN,  0.65f, null,       null, null, 0f, false, 1f, t2);
+            Make("M_Hero_RamPcbDark",     "#183E30", 0.12f, 0.62f, texPlastN,  0.20f, null,       null, null, 0f, false, 1f, t2);
+            Make("M_Hero_PortalOrange",   "#FF7B1C", 0.05f, 0.76f, null,       0.00f, null,       null, "#FF6E12", 2.2f);
+            Make("M_Hero_EsdMatTeal",     "#1E6D7C", 0.00f, 0.30f, texPlastN,  0.35f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
+            Make("M_Hero_WoodWarm",       "#9E7048", 0.00f, 0.38f, texKraftN,  0.32f, null,       null, null, 0f, false, 1f, new Vector2(2f, 4f));
+
+            // Stage 3 Motherboard PCB PBR Material (tiled 5x6 across the 40m x 50m board!)
+            Make("M_Hero_MotherboardPCB", "#FFFFFF", 0.90f, 0.82f, texPcbN,    0.70f, texPcbMS, texPcbA, null, 0f, false, 1f, new Vector2(5f, 6f));
 
             return dict;
         }
 
-        private static void ConfigureHeroFbxImports(Dictionary<string, Material> mats)
+        private static void ConfigureFbxFolder(string dir, Dictionary<string, Material> mats)
         {
-            if (!AssetDatabase.IsValidFolder(ModelsDir)) return;
-            string[] guids = AssetDatabase.FindAssets("t:Model", new[] { ModelsDir });
-            foreach (string guid in guids)
+            if (!AssetDatabase.IsValidFolder(dir)) return;
+            foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { dir }))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 var imp = AssetImporter.GetAtPath(path) as ModelImporter;
@@ -290,7 +332,6 @@ namespace MicroRepair.Editor
                 imp.importTangents = ModelImporterTangents.CalculateMikk;
                 imp.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
 
-                // Remap every embedded FBX material by exact name to our curated URP/Lit PBR material!
                 foreach (var kv in mats)
                 {
                     var id = new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key);
@@ -301,6 +342,17 @@ namespace MicroRepair.Editor
             }
         }
 
+        private static GameObject FindObjectEvenIfInactive(string name)
+        {
+            var active = GameObject.Find(name);
+            if (active != null) return active;
+            foreach (var tr in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (tr != null && tr.name == name) return tr.gameObject;
+            }
+            return null;
+        }
+
         private static void DisablePrimitiveRenderer(Transform parent, string childName)
         {
             Transform t = parent.Find(childName);
@@ -309,19 +361,22 @@ namespace MicroRepair.Editor
             if (mr != null) mr.enabled = false;
         }
 
-        private static GameObject ReplaceVisualChild(Transform parent, string fbxFileName, string childName = VisualChildName)
+        private static void DisableOwnRenderer(GameObject go)
+        {
+            if (go == null) return;
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr != null) mr.enabled = false;
+        }
+
+        private static GameObject ReplaceVisualChild(Transform parent, string fbxFullPath, string childName = VisualChildName)
         {
             Transform existing = parent.Find(childName);
-            if (existing != null)
-            {
-                UnityEngine.Object.DestroyImmediate(existing.gameObject);
-            }
+            if (existing != null) UnityEngine.Object.DestroyImmediate(existing.gameObject);
 
-            string fbxPath = $"{ModelsDir}/{fbxFileName}";
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(fbxFullPath);
             if (prefab == null)
             {
-                Debug.LogError($"[FixikiBlenderVisualsApplier] Could not load FBX: {fbxPath}");
+                Debug.LogError($"[FixikiBlenderVisualsApplier] Could not load FBX: {fbxFullPath}");
                 return null;
             }
 
@@ -332,12 +387,10 @@ namespace MicroRepair.Editor
             inst.transform.localRotation = Quaternion.identity;
             inst.transform.localScale = Vector3.one;
 
-            // Remove any accidental colliders from visual mesh hierarchy so original colliders stay canonical
             foreach (var col in inst.GetComponentsInChildren<Collider>(true))
             {
                 UnityEngine.Object.DestroyImmediate(col);
             }
-
             return inst;
         }
 
@@ -352,10 +405,6 @@ namespace MicroRepair.Editor
                 so.ApplyModifiedProperties();
                 EditorUtility.SetDirty(comp);
             }
-            else
-            {
-                Debug.LogWarning($"[FixikiBlenderVisualsApplier] Property '{fieldName}' not found on {comp.GetType().Name}");
-            }
         }
 
         private static Renderer FindChildRenderer(GameObject root, string containsName)
@@ -363,10 +412,7 @@ namespace MicroRepair.Editor
             if (root == null) return null;
             foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
             {
-                if (r.name.IndexOf(containsName, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return r;
-                }
+                if (r.name.IndexOf(containsName, StringComparison.OrdinalIgnoreCase) >= 0) return r;
             }
             return null;
         }
@@ -376,23 +422,34 @@ namespace MicroRepair.Editor
             if (root == null) return null;
             foreach (var t in root.GetComponentsInChildren<Transform>(true))
             {
-                if (t.name.IndexOf(containsName, StringComparison.OrdinalIgnoreCase) >= 0)
+                if (t.name.IndexOf(containsName, StringComparison.OrdinalIgnoreCase) >= 0) return t;
+            }
+            return null;
+        }
+
+        private static Mesh LoadFirstMeshFromFbx(string fbxPath, string nameContains = null)
+        {
+            foreach (var obj in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
+            {
+                if (obj is Mesh m)
                 {
-                    return t;
+                    if (string.IsNullOrEmpty(nameContains) || m.name.IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return m;
+                    }
                 }
             }
             return null;
         }
 
+        // ==================== STAGE 1 ====================
         private static bool ApplyPomogator(Dictionary<string, Material> mats)
         {
-            var drone = GameObject.Find("VR_Pomogator_Drone");
+            var drone = FindObjectEvenIfInactive("VR_Pomogator_Drone");
             if (drone == null) return false;
-
             Transform visRoot = drone.transform.Find("Visual_Root");
             if (visRoot == null) return false;
 
-            // Keep Drone_Body's SphereCollider & VRPomogatorSlotButton, Screen_Canvas, Launch_Point, Radial_Menu_Root!
             DisablePrimitiveRenderer(visRoot, "Drone_Body");
             DisablePrimitiveRenderer(visRoot, "Screen_Visor");
             DisablePrimitiveRenderer(visRoot, "Wing_Left");
@@ -400,31 +457,17 @@ namespace MicroRepair.Editor
             DisablePrimitiveRenderer(visRoot, "Antenna_Stalk");
             DisablePrimitiveRenderer(visRoot, "Antenna_Tip");
 
-            var inst = ReplaceVisualChild(visRoot, "Pomogator_Drone.fbx");
+            var inst = ReplaceVisualChild(visRoot, $"{HeroModelsDir}/Pomogator_Drone.fbx");
             if (inst == null) return false;
 
-            // Wire dynamic antennaTipRenderer on VRPomogator to Blender AntennaOrb!
             var pomoComp = drone.GetComponent<VRPomogator>();
-            var orbRend = FindChildRenderer(inst, "Pomogator_AntennaOrb");
-            AssignSerializedRenderer(pomoComp, "antennaTipRenderer", orbRend);
+            AssignSerializedRenderer(pomoComp, "antennaTipRenderer", FindChildRenderer(inst, "Pomogator_AntennaOrb"));
 
-            // Attach subtle Pixar wing-hover FX
             var fx = inst.GetComponent<VRPomogatorVisualFX>() ?? inst.AddComponent<VRPomogatorVisualFX>();
             fx.Configure(FindChildTransform(inst, "Pomogator_WingLeft"), FindChildTransform(inst, "Pomogator_WingRight"));
             EditorUtility.SetDirty(fx);
 
-            // Upgrade Radial_Slot_*/Disc primitive cylinders to beveled octagonal HoloPuck mesh!
-            Mesh puckMesh = AssetDatabase.LoadAssetAtPath<Mesh>($"{ModelsDir}/Pomogator_SlotPuck.fbx");
-            if (puckMesh == null)
-            {
-                var puckPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Pomogator_SlotPuck.fbx");
-                if (puckPrefab != null)
-                {
-                    var mfP = puckPrefab.GetComponentInChildren<MeshFilter>(true);
-                    if (mfP != null) puckMesh = mfP.sharedMesh;
-                }
-            }
-
+            Mesh puckMesh = LoadFirstMeshFromFbx($"{HeroModelsDir}/Pomogator_SlotPuck.fbx");
             Transform radialRoot = visRoot.Find("Radial_Menu_Root");
             if (radialRoot != null && puckMesh != null)
             {
@@ -443,81 +486,53 @@ namespace MicroRepair.Editor
                     }
                 }
             }
-
-            Debug.Log("[FixikiBlenderVisualsApplier] Upgraded VR_Pomogator_Drone + radial slot pucks.");
             return true;
         }
 
-        private static bool ApplySolderingIron(Dictionary<string, Material> mats)
+        private static bool ApplySolderingIron()
         {
-            var go = GameObject.Find("VR_Tool_SolderingIron");
+            var go = FindObjectEvenIfInactive("VR_Tool_SolderingIron");
             if (go == null) return false;
-
-            // Keep Iron_Grip (transform + BoxCollider + GrabbableChild), Iron_Shaft (CapsuleCollider), Iron_Hot_Tip (SphereCollider), Grip_GrabPoint!
             DisablePrimitiveRenderer(go.transform, "Iron_Grip");
             DisablePrimitiveRenderer(go.transform, "Iron_Shaft");
             DisablePrimitiveRenderer(go.transform, "Iron_Hot_Tip");
 
-            var inst = ReplaceVisualChild(go.transform, "Tool_SolderingIron.fbx");
+            var inst = ReplaceVisualChild(go.transform, $"{HeroModelsDir}/Tool_SolderingIron.fbx");
             if (inst == null) return false;
-
-            var ironComp = go.GetComponent<VRSolderingIron>();
-            var tipRend = FindChildRenderer(inst, "SolderingIron_HotTip");
-            AssignSerializedRenderer(ironComp, "tipRenderer", tipRend);
-
-            Debug.Log("[FixikiBlenderVisualsApplier] Upgraded VR_Tool_SolderingIron.");
+            AssignSerializedRenderer(go.GetComponent<VRSolderingIron>(), "tipRenderer", FindChildRenderer(inst, "SolderingIron_HotTip"));
             return true;
         }
 
-        private static bool ApplyVacuumBrush(Dictionary<string, Material> mats)
+        private static bool ApplyVacuumBrush()
         {
-            var go = GameObject.Find("VR_Tool_VacuumBrush");
+            var go = FindObjectEvenIfInactive("VR_Tool_VacuumBrush");
             if (go == null) return false;
-
-            // Keep all 4 BoxColliders & Nozzle_Trigger intact!
             DisablePrimitiveRenderer(go.transform, "Vacuum_Handle");
             DisablePrimitiveRenderer(go.transform, "Vacuum_Motor");
             DisablePrimitiveRenderer(go.transform, "Vacuum_Nozzle");
             DisablePrimitiveRenderer(go.transform, "Vacuum_Bristles");
-
-            var inst = ReplaceVisualChild(go.transform, "Tool_VacuumBrush.fbx");
-            if (inst == null) return false;
-
-            Debug.Log("[FixikiBlenderVisualsApplier] Upgraded VR_Tool_VacuumBrush.");
-            return true;
+            return ReplaceVisualChild(go.transform, $"{HeroModelsDir}/Tool_VacuumBrush.fbx") != null;
         }
 
-        private static bool ApplyFlashlight(Dictionary<string, Material> mats)
+        private static bool ApplyFlashlight()
         {
-            var go = GameObject.Find("VR_Tool_Flashlight");
+            var go = FindObjectEvenIfInactive("VR_Tool_Flashlight");
             if (go == null) return false;
-
             DisablePrimitiveRenderer(go.transform, "Flashlight_Handle");
             DisablePrimitiveRenderer(go.transform, "Flashlight_Head");
             DisablePrimitiveRenderer(go.transform, "Flashlight_Lens");
 
-            var inst = ReplaceVisualChild(go.transform, "Tool_Flashlight.fbx");
+            var inst = ReplaceVisualChild(go.transform, $"{HeroModelsDir}/Tool_Flashlight.fbx");
             if (inst == null) return false;
-
-            // Disable shadows on flashlight own meshes so it never shadows its own SpotLight
-            foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                r.shadowCastingMode = ShadowCastingMode.Off;
-            }
-
-            var flComp = go.GetComponent<VRFlashlightTool>();
-            var lensRend = FindChildRenderer(inst, "Flashlight_LensMesh");
-            AssignSerializedRenderer(flComp, "lensRenderer", lensRend);
-
-            Debug.Log("[FixikiBlenderVisualsApplier] Upgraded VR_Tool_Flashlight.");
+            foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true)) r.shadowCastingMode = ShadowCastingMode.Off;
+            AssignSerializedRenderer(go.GetComponent<VRFlashlightTool>(), "lensRenderer", FindChildRenderer(inst, "Flashlight_LensMesh"));
             return true;
         }
 
-        private static bool ApplyScrewdriver(string goName, string fbxName, string label, Dictionary<string, Material> mats)
+        private static bool ApplyScrewdriver(string goName, string fbxName)
         {
-            var go = GameObject.Find(goName);
+            var go = FindObjectEvenIfInactive(goName);
             if (go == null) return false;
-
             DisablePrimitiveRenderer(go.transform, "Screwdriver_Grip");
             Transform spinPivot = go.transform.Find("Spin_Pivot");
             if (spinPivot != null)
@@ -529,15 +544,13 @@ namespace MicroRepair.Editor
                 }
             }
 
-            var inst = ReplaceVisualChild(go.transform, fbxName);
+            var inst = ReplaceVisualChild(go.transform, $"{HeroModelsDir}/{fbxName}");
             if (inst == null) return false;
 
-            // Move the SpinShaft sub-mesh cleanly under Spin_Pivot so VRScrewdriverTool rotates ONLY shaft+bit!
             if (spinPivot != null)
             {
-                Transform oldSpinChild = spinPivot.Find("Blender_SpinShaft");
-                if (oldSpinChild != null) UnityEngine.Object.DestroyImmediate(oldSpinChild.gameObject);
-
+                Transform oldSpin = spinPivot.Find("Blender_SpinShaft");
+                if (oldSpin != null) UnityEngine.Object.DestroyImmediate(oldSpin.gameObject);
                 Transform shaftTr = FindChildTransform(inst, "SpinShaft");
                 if (shaftTr != null)
                 {
@@ -549,63 +562,324 @@ namespace MicroRepair.Editor
                     shaftTr.localScale = Vector3.one;
                 }
             }
-
-            Debug.Log($"[FixikiBlenderVisualsApplier] Upgraded {goName}.");
             return true;
         }
 
-        private static bool ApplyElectricalTape(Dictionary<string, Material> mats)
+        private static bool ApplyElectricalTape()
         {
-            var go = GameObject.Find("VR_Tool_Tape");
+            var go = FindObjectEvenIfInactive("VR_Tool_Tape");
             if (go == null) return false;
-
             DisablePrimitiveRenderer(go.transform, "Tape_Outer_Roll");
             DisablePrimitiveRenderer(go.transform, "Tape_Inner_Core");
             DisablePrimitiveRenderer(go.transform, "Tape_Tail");
-
-            var inst = ReplaceVisualChild(go.transform, "Tool_ElectricalTape.fbx");
-            if (inst == null) return false;
-
-            Debug.Log("[FixikiBlenderVisualsApplier] Upgraded VR_Tool_Tape.");
-            return true;
+            return ReplaceVisualChild(go.transform, $"{HeroModelsDir}/Tool_ElectricalTape.fbx") != null;
         }
 
-        private static bool ApplyBeaconFlag(Dictionary<string, Material> mats)
+        private static bool ApplyBeaconFlag()
         {
-            var go = GameObject.Find("VR_Teleport_Beacon_Flag");
+            var go = FindObjectEvenIfInactive("VR_Teleport_Beacon_Flag");
             if (go == null) return false;
-
-            // Keep Footprint_Preview, Beacon_Beam, root BoxCollider!
             DisablePrimitiveRenderer(go.transform, "Flag_Base");
             DisablePrimitiveRenderer(go.transform, "Flag_Pole");
             DisablePrimitiveRenderer(go.transform, "Flag_Banner");
 
-            var inst = ReplaceVisualChild(go.transform, "Tool_BeaconFlag.fbx");
+            var inst = ReplaceVisualChild(go.transform, $"{HeroModelsDir}/Tool_BeaconFlag.fbx");
+            if (inst == null) return false;
+            AssignSerializedRenderer(go.GetComponent<VRTeleportBeaconFlag>(), "bannerRenderer", FindChildRenderer(inst, "BeaconFlag_Banner"));
+            return true;
+        }
+
+        // ==================== STAGE 2 ====================
+        private static int ApplyCapacitors()
+        {
+            int count = 0;
+            void SwapCap(GameObject capGo, string fbxName)
+            {
+                if (capGo == null) return;
+                DisableOwnRenderer(capGo);
+                foreach (Transform ch in capGo.transform)
+                {
+                    if (ch.name == VisualChildName) continue;
+                    if (ch.GetComponent<ParticleSystem>() != null) continue;
+                    var mr = ch.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.enabled = false;
+                }
+                if (ReplaceVisualChild(capGo.transform, $"{Stage2ModelsDir}/{fbxName}") != null) count++;
+            }
+
+            SwapCap(FindObjectEvenIfInactive("VR_Spare_Capacitor"), "Part_Capacitor_Healthy.fbx");
+            var station = FindObjectEvenIfInactive("RepairStation_Capacitor");
+            if (station != null)
+            {
+                Transform newCap = station.transform.Find("New_Capacitor");
+                if (newCap != null) SwapCap(newCap.gameObject, "Part_Capacitor_Healthy.fbx");
+                Transform brokenCap = station.transform.Find("Broken_Capacitor");
+                if (brokenCap != null) SwapCap(brokenCap.gameObject, "Part_Capacitor_Broken.fbx");
+            }
+            return count;
+        }
+
+        private static int ApplyFuses(Dictionary<string, Material> mats)
+        {
+            int count = 0;
+            var fuseSpecs = new[]
+            {
+                ("VR_Spare_Fuse_5A",       "Part_Fuse_5A.fbx"),
+                ("VR_Spare_Fuse_10A",      "Part_Fuse_10A.fbx"),
+                ("VR_Spare_Fuse_16A",      "Part_Fuse_16A.fbx"),
+                ("VR_Intact_Fuse_F1_5A",   "Part_Fuse_5A.fbx"),
+                ("VR_Intact_Fuse_F2_10A",  "Part_Fuse_10A.fbx"),
+                ("VR_Intact_Fuse_F3_16A",  "Part_Fuse_16A.fbx"),
+            };
+
+            foreach (var (goName, fbx) in fuseSpecs)
+            {
+                var go = FindObjectEvenIfInactive(goName);
+                if (go == null) continue;
+
+                DisablePrimitiveRenderer(go.transform, "Cap_Top");
+                DisablePrimitiveRenderer(go.transform, "Cap_Bot");
+
+                string fbxPath = $"{Stage2ModelsDir}/{fbx}";
+                var inst = ReplaceVisualChild(go.transform, fbxPath);
+                if (inst == null) continue;
+
+                // Keep existing Fuse_Glass GameObject so VRFuseItem.CacheGlass() finds it & tints it on blown state!
+                Transform origGlass = go.transform.Find("Fuse_Glass");
+                var blenderGlassRend = FindChildRenderer(inst, "_Glass");
+                if (origGlass != null && blenderGlassRend != null)
+                {
+                    var bmf = blenderGlassRend.GetComponent<MeshFilter>();
+                    var omf = origGlass.GetComponent<MeshFilter>();
+                    var omr = origGlass.GetComponent<MeshRenderer>();
+                    if (bmf != null && omf != null && omr != null)
+                    {
+                        omf.sharedMesh = bmf.sharedMesh;
+                        if (mats.TryGetValue("M_Hero_FuseGlass", out var gMat)) omr.sharedMaterial = gMat;
+                        origGlass.localPosition = Vector3.zero;
+                        origGlass.localRotation = Quaternion.identity;
+                        origGlass.localScale = Vector3.one;
+                        omr.enabled = true;
+                        blenderGlassRend.enabled = false;
+                        EditorUtility.SetDirty(origGlass);
+                    }
+                }
+                count++;
+            }
+            return count;
+        }
+
+        private static int ApplyGoldenTransistors()
+        {
+            int count = 0;
+            foreach (string name in new[] { "Golden_Transistor_0", "Golden_Transistor_1", "Golden_Transistor_2" })
+            {
+                var go = FindObjectEvenIfInactive(name);
+                if (go == null) continue;
+                Transform visRoot = go.transform.Find("Visual_Root");
+                if (visRoot == null) continue;
+                foreach (Transform ch in visRoot)
+                {
+                    if (ch.name == VisualChildName) continue;
+                    var mr = ch.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.enabled = false;
+                }
+                if (ReplaceVisualChild(visRoot, $"{Stage2ModelsDir}/Part_GoldenTransistor.fbx") != null) count++;
+            }
+            return count;
+        }
+
+        private static int ApplyRamSticks()
+        {
+            int count = 0;
+            var giantRam = FindObjectEvenIfInactive("VR_RAM_Stick_Repair");
+            if (giantRam != null)
+            {
+                DisablePrimitiveRenderer(giantRam.transform, "RAM_Heatsink_Body");
+                DisablePrimitiveRenderer(giantRam.transform, "RAM_Top_Spine");
+                DisablePrimitiveRenderer(giantRam.transform, "RAM_Gold_Contacts");
+                DisablePrimitiveRenderer(giantRam.transform, "RAM_Visual_Merged");
+                if (ReplaceVisualChild(giantRam.transform, $"{Stage2ModelsDir}/Part_RAM_Stick_Giant.fbx") != null) count++;
+            }
+
+            var macroRam = FindObjectEvenIfInactive("Macro_RAM_Stick");
+            if (macroRam != null)
+            {
+                DisablePrimitiveRenderer(macroRam.transform, "RAM_Visual_Merged");
+                if (ReplaceVisualChild(macroRam.transform, $"{Stage2ModelsDir}/Part_RAM_Stick_Macro.fbx") != null) count++;
+            }
+            return count;
+        }
+
+        private static int ApplyPowerPlugs()
+        {
+            int count = 0;
+            var p8 = FindObjectEvenIfInactive("VR_GPU_8Pin_Plug");
+            if (p8 != null)
+            {
+                DisablePrimitiveRenderer(p8.transform, "Plug_Body");
+                DisablePrimitiveRenderer(p8.transform, "Plug_Latch");
+                if (ReplaceVisualChild(p8.transform, $"{Stage2ModelsDir}/Part_GPU_8Pin_Plug.fbx") != null) count++;
+            }
+
+            var p4 = FindObjectEvenIfInactive("VR_Upper_4Pin_Plug");
+            if (p4 != null)
+            {
+                DisablePrimitiveRenderer(p4.transform, "Aux_Plug_Body");
+                DisablePrimitiveRenderer(p4.transform, "Aux_Plug_Latch");
+                if (ReplaceVisualChild(p4.transform, $"{Stage2ModelsDir}/Part_Upper_4Pin_Plug.fbx") != null) count++;
+            }
+            return count;
+        }
+
+        private static int ApplyFanRotors()
+        {
+            int count = 0;
+            var fans = UnityEngine.Object.FindObjectsByType<FanRotator>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var fan in fans)
+            {
+                if (fan == null) continue;
+                DisableOwnRenderer(fan.gameObject);
+                if (ReplaceVisualChild(fan.transform, $"{Stage2ModelsDir}/Part_FanRotor_120mm.fbx") != null) count++;
+            }
+            return count;
+        }
+
+        private static bool ApplyWorkbench()
+        {
+            var wb = FindObjectEvenIfInactive("VR_Repair_Workbench");
+            if (wb == null) return false;
+            DisablePrimitiveRenderer(wb.transform, "Workbench_Frame");
+            return ReplaceVisualChild(wb.transform, $"{Stage2ModelsDir}/Station_Workbench.fbx") != null;
+        }
+
+        private static bool ApplyReversePortal()
+        {
+            var portal = FindObjectEvenIfInactive("VR_Reverse_Teleport_Portal");
+            if (portal == null) return false;
+            DisablePrimitiveRenderer(portal.transform, "Portal_Base");
+            DisablePrimitiveRenderer(portal.transform, "Portal_Ring");
+            return ReplaceVisualChild(portal.transform, $"{Stage2ModelsDir}/Station_ReversePortal.fbx") != null;
+        }
+
+        private static bool ApplyTeleportUrn()
+        {
+            var urn = FindObjectEvenIfInactive("Macro_Teleport_Urn");
+            if (urn == null) return false;
+            Transform shell = urn.transform.Find("Urn_Hollow_Shell");
+            if (shell != null)
+            {
+                foreach (var mr in shell.GetComponentsInChildren<MeshRenderer>(true)) mr.enabled = false;
+            }
+            DisablePrimitiveRenderer(urn.transform, "Urn_Portal_Ring");
+            DisablePrimitiveRenderer(urn.transform, "Urn_Body");
+            return ReplaceVisualChild(urn.transform, $"{Stage2ModelsDir}/Station_TeleportUrn.fbx") != null;
+        }
+
+        private static bool ApplyStarChest()
+        {
+            var chest = FindObjectEvenIfInactive("PSU_Star_Chest");
+            if (chest == null) return false;
+            DisablePrimitiveRenderer(chest.transform, "Chest_Box_Static");
+            DisablePrimitiveRenderer(chest.transform, "Chest_Pad");
+
+            Transform hinge = chest.transform.Find("Chest_Lid_Hinge");
+            if (hinge != null)
+            {
+                DisablePrimitiveRenderer(hinge, "Chest_Lid_Panel");
+                DisablePrimitiveRenderer(hinge, "Chest_Lid_Trim");
+            }
+
+            var inst = ReplaceVisualChild(chest.transform, $"{Stage2ModelsDir}/Station_StarChest.fbx");
             if (inst == null) return false;
 
-            var flagComp = go.GetComponent<VRTeleportBeaconFlag>();
-            var bannerRend = FindChildRenderer(inst, "BeaconFlag_Banner");
-            AssignSerializedRenderer(flagComp, "bannerRenderer", bannerRend);
-
-            Debug.Log("[FixikiBlenderVisualsApplier] Upgraded VR_Teleport_Beacon_Flag.");
+            if (hinge != null)
+            {
+                Transform oldLid = hinge.Find("Blender_Chest_Lid");
+                if (oldLid != null) UnityEngine.Object.DestroyImmediate(oldLid.gameObject);
+                Transform lidTr = FindChildTransform(inst, "StarChest_Lid");
+                if (lidTr != null)
+                {
+                    PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                    lidTr.name = "Blender_Chest_Lid";
+                    lidTr.SetParent(hinge, false);
+                    lidTr.localPosition = Vector3.zero;
+                    lidTr.localRotation = Quaternion.identity;
+                    lidTr.localScale = Vector3.one;
+                }
+            }
             return true;
+        }
+
+        // ==================== STAGE 3 ====================
+        private static void ApplyMotherboardPcbPbr(Dictionary<string, Material> mats)
+        {
+            var pcb = FindObjectEvenIfInactive("Motherboard_PCB");
+            if (pcb != null && mats.TryGetValue("M_Hero_MotherboardPCB", out var pcbMat))
+            {
+                var mr = pcb.GetComponent<MeshRenderer>();
+                if (mr != null)
+                {
+                    mr.sharedMaterial = pcbMat;
+                    EditorUtility.SetDirty(mr);
+                }
+            }
+
+            // Gently refine Mat_Gradient_Palette so remaining static chassis/heatsink geometry blends nicely with PBR heroes
+            var palMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Mat_Gradient_Palette.mat");
+            if (palMat != null)
+            {
+                if (palMat.HasProperty("_Metallic")) palMat.SetFloat("_Metallic", 0.18f);
+                if (palMat.HasProperty("_Smoothness")) palMat.SetFloat("_Smoothness", 0.34f);
+                EditorUtility.SetDirty(palMat);
+            }
+        }
+
+        private static void UpgradeVolumePostProcessing()
+        {
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath);
+            if (profile == null) return;
+
+            if (!profile.TryGet(out Tonemapping tone)) tone = profile.Add<Tonemapping>(true);
+            tone.active = true;
+            tone.mode.overrideState = true;
+            tone.mode.value = TonemappingMode.ACES;
+
+            if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
+            bloom.active = true;
+            bloom.threshold.overrideState = true;
+            bloom.threshold.value = 1.12f;
+            bloom.intensity.overrideState = true;
+            bloom.intensity.value = 0.28f;
+            bloom.scatter.overrideState = true;
+            bloom.scatter.value = 0.58f;
+            bloom.highQualityFiltering.overrideState = true;
+            bloom.highQualityFiltering.value = true;
+
+            if (!profile.TryGet(out ColorAdjustments colorAdj)) colorAdj = profile.Add<ColorAdjustments>(true);
+            colorAdj.active = true;
+            colorAdj.contrast.overrideState = true;
+            colorAdj.contrast.value = 6f;
+            colorAdj.saturation.overrideState = true;
+            colorAdj.saturation.value = 9f;
+
+            if (!profile.TryGet(out Vignette vig)) vig = profile.Add<Vignette>(true);
+            vig.active = true;
+            vig.intensity.overrideState = true;
+            vig.intensity.value = 0.16f;
+
+            EditorUtility.SetDirty(profile);
         }
 
         private static void EnsureReflectionProbes()
         {
-            // Add clean Box-Projected Reflection Probes so brushed steel, copper, brass, and OLED glass
-            // reflect the real PC interior & workshop instead of flat Unity default skybox!
             EnsureProbe("RP_PC_Interior", new Vector3(0f, 6.5f, 0f), new Vector3(58f, 22f, 70f), 1.0f);
             EnsureProbe("RP_Workshop_Room", new Vector3(150f, 1.8f, 0f), new Vector3(10f, 5f, 10f), 0.9f);
         }
 
         private static void EnsureProbe(string name, Vector3 pos, Vector3 size, float intensity)
         {
-            GameObject go = GameObject.Find(name);
-            if (go == null)
-            {
-                go = new GameObject(name);
-            }
+            GameObject go = FindObjectEvenIfInactive(name) ?? new GameObject(name);
             go.transform.position = pos;
             var rp = go.GetComponent<ReflectionProbe>() ?? go.AddComponent<ReflectionProbe>();
             rp.mode = ReflectionProbeMode.Realtime;
@@ -619,52 +893,105 @@ namespace MicroRepair.Editor
             EditorUtility.SetDirty(go);
         }
 
+        // ==================== UNITY 6 URP VERIFICATION PREVIEWS ====================
         private static void RenderUnityVerificationPreviews(string outDir)
         {
             Directory.CreateDirectory(outDir);
 
-            // Build a temporary lit showcase stage high above scene (y=500) instantiating the ACTUAL scene hero objects' visual clones
-            // AND also capture close-ups of Pomogator & tools in-situ in SampleScene!
+            void RenderCamera(Camera cam, string filename, int w = 1440, int h = 810)
+            {
+                var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                tex.Apply();
+                File.WriteAllBytes(Path.Combine(outDir, filename), tex.EncodeToPNG());
+                cam.targetTexture = null;
+                RenderTexture.active = null;
+                UnityEngine.Object.DestroyImmediate(rt);
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+
+            // 1. Live in-scene views inside SampleScene.unity (PC interior + Workshop 1:1!)
+            var sceneCamGo = new GameObject("_Temp_SceneVerifyCam");
+            try
+            {
+                var cam = sceneCamGo.AddComponent<Camera>();
+                var camData = sceneCamGo.AddComponent<UniversalAdditionalCameraData>();
+                camData.renderPostProcessing = true;
+                cam.fieldOfView = 52f;
+                cam.nearClipPlane = 0.05f;
+                cam.farClipPlane = 250f;
+
+                // Giant PC Interior: looking across Motherboard_PCB, Workbench + Soldering Iron + Tape, Capacitor Station, GPU, Fans!
+                sceneCamGo.transform.position = new Vector3(-6.2f, 3.6f, 11.8f);
+                sceneCamGo.transform.LookAt(new Vector3(-11.0f, 0.9f, 5.5f));
+                RenderCamera(cam, "unity_scene_workbench_cap.png");
+
+                // Wide overview of Giant PC Interior (Motherboard PCB traces, GPU, CPU Cooler, curved Fan Rotors!)
+                sceneCamGo.transform.position = new Vector3(16.5f, 12.0f, -18.5f);
+                sceneCamGo.transform.LookAt(new Vector3(-3.0f, 2.2f, 4.0f));
+                RenderCamera(cam, "unity_scene_pc_overview.png");
+
+                // Pomogator + Flashlight + Portal close-up in-situ
+                sceneCamGo.transform.position = new Vector3(-1.4f, 1.85f, -22.8f);
+                sceneCamGo.transform.LookAt(new Vector3(-2.1f, 1.45f, -21.2f));
+                RenderCamera(cam, "unity_scene_pomogator.png");
+
+                // Workshop Room 1:1 (Macro PC + Macro RAM Stick + Teleport Urn)
+                sceneCamGo.transform.position = new Vector3(149.1f, 1.45f, -0.85f);
+                sceneCamGo.transform.LookAt(new Vector3(149.85f, 1.02f, -0.05f));
+                RenderCamera(cam, "unity_scene_workshop.png");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(sceneCamGo);
+            }
+
+            // 2. Clean Studio Stage Lineup inside Unity URP (verify zero pink shaders, proper normal maps & PBR lighting!)
             var stageRoot = new GameObject("_Temp_Unity_PreviewStage");
             try
             {
                 stageRoot.transform.position = new Vector3(0f, 500f, 0f);
-
-                // Backdrop floor
                 var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 floor.transform.SetParent(stageRoot.transform, false);
                 floor.transform.localPosition = new Vector3(0f, -0.22f, 0f);
-                floor.transform.localScale = new Vector3(4f, 0.04f, 4f);
+                floor.transform.localScale = new Vector3(6f, 0.04f, 5f);
                 var floorMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
                 floorMat.SetColor("_BaseColor", new Color(0.11f, 0.14f, 0.19f));
                 floorMat.SetFloat("_Smoothness", 0.35f);
                 floor.GetComponent<MeshRenderer>().sharedMaterial = floorMat;
 
-                // Studio key & rim lights
                 var keyGo = new GameObject("KeyLight");
                 keyGo.transform.SetParent(stageRoot.transform, false);
-                keyGo.transform.localPosition = new Vector3(-1.2f, 1.8f, -1.6f);
+                keyGo.transform.localPosition = new Vector3(-1.5f, 2.2f, -2.0f);
                 keyGo.transform.LookAt(stageRoot.transform.position);
                 var keyL = keyGo.AddComponent<Light>();
-                keyL.type = LightType.Directional;
+                keyL.type = LightType.Spot;
+                keyL.spotAngle = 95f;
+                keyL.range = 12f;
                 keyL.color = new Color(1.0f, 0.95f, 0.88f);
-                keyL.intensity = 1.6f;
+                keyL.intensity = 18f;
 
                 var fillGo = new GameObject("FillLight");
                 fillGo.transform.SetParent(stageRoot.transform, false);
-                fillGo.transform.localPosition = new Vector3(1.5f, 0.8f, -1.0f);
+                fillGo.transform.localPosition = new Vector3(1.8f, 1.2f, -1.5f);
                 var fillL = fillGo.AddComponent<Light>();
                 fillL.type = LightType.Point;
                 fillL.color = new Color(0.75f, 0.88f, 1.0f);
-                fillL.range = 8f;
-                fillL.intensity = 4.5f;
+                fillL.range = 10f;
+                fillL.intensity = 7f;
 
-                var camGo = new GameObject("PreviewCam");
+                var camGo = new GameObject("StageCam");
                 camGo.transform.SetParent(stageRoot.transform, false);
                 var cam = camGo.AddComponent<Camera>();
+                var cData = camGo.AddComponent<UniversalAdditionalCameraData>();
+                cData.renderPostProcessing = true;
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = new Color(0.08f, 0.10f, 0.15f, 1f);
-                cam.fieldOfView = 34f;
+                cam.fieldOfView = 32f;
                 cam.nearClipPlane = 0.02f;
                 cam.farClipPlane = 20f;
 
@@ -673,7 +1000,7 @@ namespace MicroRepair.Editor
                     var clones = new List<GameObject>();
                     foreach (var it in items)
                     {
-                        var src = GameObject.Find(it.goName);
+                        var src = FindObjectEvenIfInactive(it.goName);
                         if (src == null) continue;
                         var cl = UnityEngine.Object.Instantiate(src, stageRoot.transform);
                         foreach (var mb in cl.GetComponentsInChildren<MonoBehaviour>(true)) mb.enabled = false;
@@ -684,51 +1011,27 @@ namespace MicroRepair.Editor
                         cl.SetActive(true);
                         clones.Add(cl);
                     }
-
                     camGo.transform.localPosition = camPos;
                     camGo.transform.LookAt(stageRoot.transform.TransformPoint(lookAt));
-
-                    int w = 1280, h = 720;
-                    var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
-                    cam.targetTexture = rt;
-                    cam.Render();
-                    RenderTexture.active = rt;
-                    var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-                    tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
-                    tex.Apply();
-                    File.WriteAllBytes(Path.Combine(outDir, filename), tex.EncodeToPNG());
-                    cam.targetTexture = null;
-                    RenderTexture.active = null;
-                    UnityEngine.Object.DestroyImmediate(rt);
-                    UnityEngine.Object.DestroyImmediate(tex);
-
+                    RenderCamera(cam, filename);
                     foreach (var cl in clones) UnityEngine.Object.DestroyImmediate(cl);
                 }
 
                 CaptureGroup(
-                    "unity_urp_batch_a.png",
+                    "unity_urp_hero_tools.png",
                     new[]
                     {
-                        ("VR_Pomogator_Drone",    new Vector3(-0.52f, 0.02f, 0.0f), new Vector3(0f, 20f, 0f), 1.0f),
-                        ("VR_Tool_SolderingIron", new Vector3(-0.14f, 0.00f, -0.10f), new Vector3(-28f, 35f, 0f), 1.0f),
-                        ("VR_Tool_VacuumBrush",   new Vector3( 0.22f, 0.00f, -0.08f), new Vector3(-20f, 32f, 0f), 1.0f),
-                        ("VR_Tool_Flashlight",    new Vector3( 0.56f, 0.02f,  0.02f), new Vector3(-22f, 36f, 0f), 1.0f),
+                        ("VR_Pomogator_Drone",       new Vector3(-0.92f, 0.04f,  0.00f), new Vector3(0f, 18f, 0f), 1.0f),
+                        ("VR_Tool_SolderingIron",    new Vector3(-0.56f, 0.02f, -0.05f), new Vector3(-28f, 26f, 0f), 1.0f),
+                        ("VR_Tool_VacuumBrush",      new Vector3(-0.24f, 0.00f, -0.04f), new Vector3(-22f, 24f, 0f), 1.0f),
+                        ("VR_Tool_Flashlight",       new Vector3( 0.10f, 0.02f,  0.00f), new Vector3(16f, 136f, 0f), 1.0f),
+                        ("VR_Tool_CrossScrewdriver", new Vector3( 0.42f, 0.04f, -0.02f), new Vector3(-34f, 24f, 0f), 1.0f),
+                        ("VR_Tool_StarScrewdriver",  new Vector3( 0.66f, 0.04f, -0.02f), new Vector3(-34f, 24f, 0f), 1.0f),
+                        ("VR_Tool_Tape",             new Vector3( 0.88f, -0.14f, -0.06f), new Vector3(-14f, 22f, 0f), 1.0f),
+                        ("VR_Teleport_Beacon_Flag",  new Vector3( 1.15f, -0.20f,  0.06f), new Vector3(0f, 20f, 0f), 0.42f),
                     },
-                    new Vector3(0.02f, 0.42f, -1.65f),
-                    new Vector3(0.02f, 0.02f, 0.0f)
-                );
-
-                CaptureGroup(
-                    "unity_urp_batch_b.png",
-                    new[]
-                    {
-                        ("VR_Tool_CrossScrewdriver", new Vector3(-0.52f, 0.14f, 0.0f), new Vector3(-35f, 30f, 0f), 1.0f),
-                        ("VR_Tool_StarScrewdriver",  new Vector3(-0.18f, 0.14f, 0.0f), new Vector3(-35f, 30f, 0f), 1.0f),
-                        ("VR_Tool_Tape",             new Vector3( 0.16f, 0.04f, 0.0f), new Vector3(-18f, 25f, 0f), 1.0f),
-                        ("VR_Teleport_Beacon_Flag",  new Vector3( 0.50f, -0.18f, 0.06f), new Vector3(0f, 18f, 0f), 0.44f),
-                    },
-                    new Vector3(0.02f, 0.48f, -1.75f),
-                    new Vector3(0.02f, 0.08f, 0.0f)
+                    new Vector3(0.12f, 0.62f, -2.95f),
+                    new Vector3(0.12f, 0.04f, 0.0f)
                 );
 
                 UnityEngine.Object.DestroyImmediate(floorMat);
@@ -738,7 +1041,7 @@ namespace MicroRepair.Editor
                 UnityEngine.Object.DestroyImmediate(stageRoot);
             }
 
-            Debug.Log($"[FixikiBlenderVisualsApplier] Rendered Unity URP verification PNGs to {outDir}");
+            Debug.Log($"[FixikiBlenderVisualsApplier] Rendered Unity 6 URP verification PNGs to {outDir}");
         }
     }
 }
