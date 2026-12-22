@@ -589,7 +589,8 @@ namespace MicroRepair.Editor
                     || mn.StartsWith("Mat_Block3_Polarity", StringComparison.Ordinal)
                     || mn.StartsWith("Mat_Block3_Tape", StringComparison.Ordinal)
                     || mn == "Mat_Block3_CopperBare"
-                    || mn.StartsWith("M_Hero_", StringComparison.Ordinal))
+                    || mn.StartsWith("M_Hero_", StringComparison.Ordinal)
+                    || mn.StartsWith("M_Env_", StringComparison.Ordinal))
                 {
                     return true;
                 }

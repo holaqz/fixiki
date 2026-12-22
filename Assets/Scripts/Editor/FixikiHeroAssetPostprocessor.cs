@@ -14,7 +14,8 @@ namespace MicroRepair.Editor
         private static readonly string[] TextureRoots =
         {
             "Assets/Textures/HeroTools/",
-            "Assets/Textures/Motherboard/"
+            "Assets/Textures/Motherboard/",
+            "Assets/Textures/Environment/"
         };
 
         private static readonly string[] ModelRoots =

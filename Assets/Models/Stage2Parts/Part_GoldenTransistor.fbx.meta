@@ -7,6 +7,36 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: M_Env_ChassisSteel
+    second: {fileID: 2100000, guid: b158dd8418904a241a31f3b9c36d3172, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Env_CuttingMat
+    second: {fileID: 2100000, guid: 8162f4afdc61a454d9228caf95aadd08, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Env_DaughterboardPCB
+    second: {fileID: 2100000, guid: b382a9cd2cf9d754fbf729989207b367, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Env_WorkshopFloor
+    second: {fileID: 2100000, guid: 8dfa131e022ba70478c48d5d141917eb, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Env_WorkshopWall
+    second: {fileID: 2100000, guid: ed72d7d011b05fc40ae210f5b64aa2ea, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Env_WorkshopWood
+    second: {fileID: 2100000, guid: 93af6a8e6f1fff7488e9ae7ccbe8e9df, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: M_Hero_AmberLED
     second: {fileID: 2100000, guid: 080f3e405bb20fc40932f8c98736e742, type: 2}
   - first:

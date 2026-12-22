@@ -26,6 +26,8 @@ namespace MicroRepair.Editor
         private const string Stage2ModelsDir = "Assets/Models/Stage2Parts";
         private const string HeroTexturesDir = "Assets/Textures/HeroTools";
         private const string MoboTexturesDir = "Assets/Textures/Motherboard";
+        private const string EnvTexturesDir  = "Assets/Textures/Environment";
+        private const string TexturedMeshesDir = "Assets/Meshes/Textured";
         private const string MaterialsDir = "Assets/Materials/HeroTools";
         private const string ScenePath = "Assets/Scenes/SampleScene.unity";
         private const string VolumeProfilePath = "Assets/Settings/SampleSceneProfile.asset";
@@ -50,6 +52,7 @@ namespace MicroRepair.Editor
 
             ConfigureTextureFolder(HeroTexturesDir);
             ConfigureTextureFolder(MoboTexturesDir);
+            ConfigureTextureFolder(EnvTexturesDir);
             var mats = BuildOrUpdatePbrMaterials();
             ConfigureFbxFolder(HeroModelsDir, mats);
             ConfigureFbxFolder(Stage2ModelsDir, mats);
@@ -84,8 +87,11 @@ namespace MicroRepair.Editor
             if (ApplyRamWinch()) s2++;
             s2 += ApplyMotherboardLandmarks();
 
-            // Stage 3: Motherboard PCB PBR, Palette Tuning, Reflection Probes & ACES/Bloom Post-Processing
+            // Stage 3-5: Motherboard PCB PBR, Chassis Steel & Daughterboard PBR, Workshop Lighting, Ambient Dust Motes, Probes & ACES
             ApplyMotherboardPcbPbr(mats);
+            ApplyChassisBoxUvPbr(mats);
+            UpgradeWorkshopLighting();
+            EnsureAmbientDustMotes();
             UpgradeVolumePostProcessing();
             EnsureReflectionProbes();
 
@@ -172,6 +178,24 @@ namespace MicroRepair.Editor
             var texPcbA     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{MoboTexturesDir}/T_Motherboard_PCB_A.png");
             var texPcbN     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{MoboTexturesDir}/T_Motherboard_PCB_N.png");
             var texPcbMS    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{MoboTexturesDir}/T_Motherboard_PCB_MS.png");
+
+            var texSteelA   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_ChassisSteel_A.png");
+            var texSteelN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_ChassisSteel_N.png");
+            var texSteelMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_ChassisSteel_MS.png");
+            var texWoodA    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWood_A.png");
+            var texWoodN    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWood_N.png");
+            var texWoodMS   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWood_MS.png");
+            var texMatA     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_CuttingMat_A.png");
+            var texMatN     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_CuttingMat_N.png");
+            var texWallA    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWall_A.png");
+            var texWallN    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWall_N.png");
+            var texWallMS   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWall_MS.png");
+            var texFloorA   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopFloor_A.png");
+            var texFloorN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopFloor_N.png");
+            var texFloorMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopFloor_MS.png");
+            var texSubPcbA  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_DaughterboardPCB_A.png");
+            var texSubPcbN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_DaughterboardPCB_N.png");
+            var texSubPcbMS = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_DaughterboardPCB_MS.png");
 
             var dict = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
 
@@ -307,11 +331,19 @@ namespace MicroRepair.Editor
             Make("M_Hero_CapOozeCrust",   "#6E4420", 0.02f, 0.22f, texKraftN,  0.65f, null,       null, null, 0f, false, 1f, t2);
             Make("M_Hero_RamPcbDark",     "#183E30", 0.12f, 0.62f, texPlastN,  0.20f, null,       null, null, 0f, false, 1f, t2);
             Make("M_Hero_PortalOrange",   "#FF7B1C", 0.05f, 0.76f, null,       0.00f, null,       null, "#FF6E12", 2.2f);
-            Make("M_Hero_EsdMatTeal",     "#1E6D7C", 0.00f, 0.30f, texPlastN,  0.35f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
+            Make("M_Hero_EsdMatTeal",     "#FFFFFF", 0.00f, 0.26f, texMatN,    0.25f, null,       texMatA,   null, 0f, false, 1f, new Vector2(1f, 1f));
             Make("M_Hero_WoodWarm",       "#9E7048", 0.00f, 0.38f, texKraftN,  0.32f, null,       null, null, 0f, false, 1f, new Vector2(2f, 4f));
 
             // Stage 3 Motherboard PCB PBR Material (4:5 exact aspect tiling across 160x200 board!)
             Make("M_Hero_MotherboardPCB", "#FFFFFF", 0.85f, 0.76f, texPcbN,    0.72f, texPcbMS, texPcbA, null, 0f, false, 1f, new Vector2(4f, 5f));
+
+            // Stage 4B-5 Whole-Project Seamless Environment PBR Materials
+            Make("M_Env_ChassisSteel",    "#FFFFFF", 0.78f, 0.56f, texSteelN,  0.55f, texSteelMS, texSteelA, null, 0f, false, 1f, Vector2.one);
+            Make("M_Env_WorkshopWood",    "#FFFFFF", 0.00f, 0.48f, texWoodN,   0.48f, texWoodMS,  texWoodA,  null, 0f, false, 1f, Vector2.one);
+            Make("M_Env_CuttingMat",      "#FFFFFF", 0.00f, 0.24f, texMatN,    0.25f, null,       texMatA,   null, 0f, false, 1f, Vector2.one);
+            Make("M_Env_WorkshopWall",    "#FFFFFF", 0.00f, 0.22f, texWallN,   0.45f, texWallMS,  texWallA,  null, 0f, false, 1f, Vector2.one);
+            Make("M_Env_WorkshopFloor",   "#FFFFFF", 0.00f, 0.44f, texFloorN,  0.52f, texFloorMS, texFloorA, null, 0f, false, 1f, Vector2.one);
+            Make("M_Env_DaughterboardPCB","#FFFFFF", 0.78f, 0.72f, texSubPcbN, 0.65f, texSubPcbMS,texSubPcbA,null, 0f, false, 1f, Vector2.one);
 
             return dict;
         }
@@ -939,6 +971,11 @@ namespace MicroRepair.Editor
                 ("CPU_Tower_Cooler",       "Landmark_CPUTowerCooler.fbx"),
                 ("Northbridge_Heatsink",   "Landmark_NorthbridgeHeatsink.fbx"),
                 ("Southbridge_ProBuilder", "Landmark_SouthbridgeHeatsink.fbx"),
+                ("GPU_Graphics_Card",      "Landmark_GPUGraphicsCard.fbx"),
+                ("VRM_Power_Section",      "Landmark_VRMPowerSection.fbx"),
+                ("Back_IO_Panel",          "Landmark_BackIOPanel.fbx"),
+                ("Hard_Drive_3_5",         "Landmark_HardDrive35.fbx"),
+                ("Workshop_Room_Static",   "Landmark_WorkshopRoom.fbx"),
             };
 
             foreach (var (goName, fbx) in landmarks)
@@ -974,14 +1011,204 @@ namespace MicroRepair.Editor
                 }
             }
 
-            // Gently refine Mat_Gradient_Palette so remaining static chassis/heatsink geometry blends nicely with PBR heroes
+            // Gently refine Mat_Gradient_Palette so remaining static assemblies gain crisp tactile micro-relief
             var palMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Mat_Gradient_Palette.mat");
             if (palMat != null)
             {
-                if (palMat.HasProperty("_Metallic")) palMat.SetFloat("_Metallic", 0.18f);
-                if (palMat.HasProperty("_Smoothness")) palMat.SetFloat("_Smoothness", 0.34f);
+                if (palMat.HasProperty("_Metallic")) palMat.SetFloat("_Metallic", 0.22f);
+                if (palMat.HasProperty("_Smoothness")) palMat.SetFloat("_Smoothness", 0.38f);
+                var microN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_SoftTouchPlastic_N.png");
+                if (microN != null && palMat.HasProperty("_DetailNormalMap"))
+                {
+                    palMat.SetTexture("_DetailNormalMap", microN);
+                    palMat.SetFloat("_DetailNormalMapScale", 0.24f);
+                    palMat.SetTextureScale("_DetailAlbedoMap", new Vector2(24f, 24f));
+                    palMat.EnableKeyword("_DETAIL_MULX2");
+                }
                 EditorUtility.SetDirty(palMat);
             }
+        }
+
+        /// <summary>
+        /// Replaces squashed gradient-palette UVs on giant steel PC chassis shells with clean world-scale
+        /// box-projected UVs (saved as reusable Mesh assets) and assigns 1024x1024 M_Env_ChassisSteel PBR.
+        /// Preserves 100% of existing MeshColliders untouched!
+        /// </summary>
+        private static void ApplyChassisBoxUvPbr(Dictionary<string, Material> mats)
+        {
+            if (!mats.TryGetValue("M_Env_ChassisSteel", out var steelMat) || steelMat == null) return;
+            EnsureFolder(TexturedMeshesDir);
+
+            // (GameObject name, uvScale in local units -> crisp ~4.5m panel tiles in world space!)
+            var targets = new[]
+            {
+                ("Interior_Chassis_Walls", 0.032f),
+                ("Chassis_Floor_And_Tray", 0.032f),
+                ("PSU_Walls_DarkSteel",    0.22f),
+                ("Drive_Bay_Rack",         0.045f),
+                ("Power_Supply_Unit",      0.045f),
+                ("GPU_Divider_Static",     0.18f),
+                ("South_Vacuum_Shelf",     0.22f),
+            };
+
+            foreach (var (goName, uvScale) in targets)
+            {
+                var go = FindObjectEvenIfInactive(goName);
+                if (go != null) ApplyBoxUvToGameObject(go, goName, uvScale, steelMat);
+            }
+
+            // Also apply Emerald Daughterboard PCB PBR to Upper_L_Board_Static walkways & steel to Spare Capacitor Pallet!
+            if (mats.TryGetValue("M_Env_DaughterboardPCB", out var subPcbMat) && subPcbMat != null)
+            {
+                int idx = 0;
+                foreach (var tr in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (tr == null || tr.name != "Upper_L_Board_Static") continue;
+                    ApplyBoxUvToGameObject(tr.gameObject, $"Upper_L_Board_Static_{idx++}", 0.22f, subPcbMat);
+                }
+            }
+            var capPallet = FindObjectEvenIfInactive("VR_Spare_Capacitor_Pallet");
+            if (capPallet != null)
+            {
+                ApplyBoxUvToGameObject(capPallet, "VR_Spare_Capacitor_Pallet", 0.55f, steelMat);
+            }
+        }
+
+        private static void ApplyBoxUvToGameObject(GameObject go, string assetTag, float uvScale, Material targetMat)
+        {
+            if (go == null || targetMat == null) return;
+            var mf = go.GetComponent<MeshFilter>();
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mf == null || mr == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) return;
+
+            string meshPath = $"{TexturedMeshesDir}/{assetTag}_BoxUV.asset";
+            Mesh boxMesh = UnityEngine.Object.Instantiate(mf.sharedMesh);
+            boxMesh.name = $"{assetTag}_BoxUV";
+            var verts = boxMesh.vertices;
+            var norms = boxMesh.normals;
+            if (norms == null || norms.Length != verts.Length)
+            {
+                boxMesh.RecalculateNormals();
+                norms = boxMesh.normals;
+            }
+            var uvs = new Vector2[verts.Length];
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 v = verts[i];
+                Vector3 n = norms[i];
+                float ax = Mathf.Abs(n.x), ay = Mathf.Abs(n.y), az = Mathf.Abs(n.z);
+                if (ay >= ax && ay >= az) uvs[i] = new Vector2(v.x * uvScale, v.z * uvScale);
+                else if (ax >= ay && ax >= az) uvs[i] = new Vector2(v.z * uvScale, v.y * uvScale);
+                else uvs[i] = new Vector2(v.x * uvScale, v.y * uvScale);
+            }
+            boxMesh.uv = uvs;
+            boxMesh.RecalculateTangents();
+
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (existing != null) AssetDatabase.DeleteAsset(meshPath);
+            AssetDatabase.CreateAsset(boxMesh, meshPath);
+
+            mf.sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            mr.sharedMaterial = targetMat;
+            EditorUtility.SetDirty(mf);
+            EditorUtility.SetDirty(mr);
+        }
+
+        private static void EnsureAmbientDustMotes()
+        {
+            var go = FindObjectEvenIfInactive("PC_Ambient_DustMotes");
+            if (go == null) go = new GameObject("PC_Ambient_DustMotes");
+            go.transform.position = new Vector3(0f, 5.5f, 0f);
+
+            var ps = go.GetComponent<ParticleSystem>();
+            if (ps == null) ps = go.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.prewarm = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(6f, 11f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.08f, 0.25f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.035f, 0.085f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.82f, 0.92f, 1.0f, 0.28f), new Color(1.0f, 0.88f, 0.72f, 0.22f));
+            main.maxParticles = 90;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var em = ps.emission;
+            em.enabled = true;
+            em.rateOverTime = 10f;
+
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(36f, 11f, 44f);
+
+            var colLife = ps.colorOverLifetime;
+            colLife.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.25f), new GradientAlphaKey(0.85f, 0.75f), new GradientAlphaKey(0f, 1f) }
+            );
+            colLife.color = new ParticleSystem.MinMaxGradient(grad);
+
+            var psr = go.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                if (pShader == null) pShader = Shader.Find("Particles/Standard Unlit");
+                string matPath = $"{MaterialsDir}/M_Env_DustMote.mat";
+                var pMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                if (pMat == null && pShader != null)
+                {
+                    pMat = new Material(pShader);
+                    pMat.name = "M_Env_DustMote";
+                    pMat.SetFloat("_Surface", 1f);
+                    pMat.SetFloat("_Blend", 0f);
+                    pMat.SetColor("_BaseColor", new Color(0.90f, 0.95f, 1.0f, 0.45f));
+                    AssetDatabase.CreateAsset(pMat, matPath);
+                }
+                if (pMat != null) psr.sharedMaterial = pMat;
+                psr.shadowCastingMode = ShadowCastingMode.Off;
+                psr.receiveShadows = false;
+            }
+            EditorUtility.SetDirty(go);
+        }
+
+        private static void UpgradeWorkshopLighting()
+        {
+            var wsRoom = FindObjectEvenIfInactive("Workshop_Room");
+            if (wsRoom == null) return;
+
+            // Gently warm the Workshop overhead light for cozy Pixar workshop contrast vs cool PC interior
+            Transform ceilTr = wsRoom.transform.Find("Workshop_Ceiling_Light");
+            if (ceilTr != null)
+            {
+                var cl = ceilTr.GetComponent<Light>();
+                if (cl != null)
+                {
+                    cl.color = new Color(1.0f, 0.94f, 0.85f);
+                    cl.intensity = Mathf.Max(cl.intensity, 2.2f);
+                    cl.range = Mathf.Max(cl.range, 11f);
+                    EditorUtility.SetDirty(cl);
+                }
+            }
+
+            // Cozy warm Pixar desk lamp spotlight under WS_LampShade (strictly inside Workshop_Room at X=150!)
+            Transform lampTr = wsRoom.transform.Find("WS_DeskLamp_Spot");
+            GameObject lampGo = lampTr != null ? lampTr.gameObject : new GameObject("WS_DeskLamp_Spot");
+            lampGo.transform.SetParent(wsRoom.transform, false);
+            lampGo.transform.localPosition = new Vector3(0.03f, 1.44f, 0.56f);
+            lampGo.transform.LookAt(wsRoom.transform.TransformPoint(new Vector3(-0.10f, 0.93f, 0.14f)));
+
+            var spot = lampGo.GetComponent<Light>();
+            if (spot == null) spot = lampGo.AddComponent<Light>();
+            spot.type = LightType.Spot;
+            spot.color = new Color(1.0f, 0.86f, 0.64f);
+            spot.intensity = 3.8f;
+            spot.range = 3.4f;
+            spot.spotAngle = 74f;
+            spot.innerSpotAngle = 36f;
+            spot.shadows = LightShadows.None;
+            EditorUtility.SetDirty(lampGo);
         }
 
         private static void UpgradeVolumePostProcessing()
@@ -1111,10 +1338,15 @@ namespace MicroRepair.Editor
                 sceneCamGo.transform.LookAt(new Vector3(-2.1f, 1.45f, -21.2f));
                 RenderCamera(cam, "unity_scene_pomogator.png");
 
-                // Workshop Room 1:1 (Macro PC + Macro RAM Stick + Teleport Urn)
-                sceneCamGo.transform.position = new Vector3(149.1f, 1.45f, -0.85f);
-                sceneCamGo.transform.LookAt(new Vector3(149.85f, 1.02f, -0.05f));
+                // Workshop Room 1:1 (Macro PC + Macro RAM Stick + Teleport Urn + Oak Desk + ESD Cutting Mat + Pixar Lamp!)
+                sceneCamGo.transform.position = new Vector3(148.65f, 1.58f, -1.15f);
+                sceneCamGo.transform.LookAt(new Vector3(150.05f, 1.05f, 0.12f));
                 RenderCamera(cam, "unity_scene_workshop.png");
+
+                // Hero GPU Graphics Card close-up (dual circular fan cowls, aluminum fins, copper heatpipes, chassis steel!)
+                sceneCamGo.transform.position = new Vector3(5.8f, 6.2f, -14.2f);
+                sceneCamGo.transform.LookAt(new Vector3(-5.8f, 5.2f, -4.5f));
+                RenderCamera(cam, "unity_scene_gpu_closeup.png");
             }
             finally
             {
