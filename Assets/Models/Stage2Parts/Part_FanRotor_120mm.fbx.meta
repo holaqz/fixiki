@@ -7,6 +7,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: M_Env_BraidedCable
+    second: {fileID: 2100000, guid: 833d74bb530f2cf4bb4e233922e540a0, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: M_Env_ChassisSteel
     second: {fileID: 2100000, guid: b158dd8418904a241a31f3b9c36d3172, type: 2}
   - first:
@@ -19,6 +24,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: M_Env_DaughterboardPCB
     second: {fileID: 2100000, guid: b382a9cd2cf9d754fbf729989207b367, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Env_PsuHazardSteel
+    second: {fileID: 2100000, guid: 0a89ed8a8207f0742a5679cfc21bf08d, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

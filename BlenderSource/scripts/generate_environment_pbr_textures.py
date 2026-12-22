@@ -393,6 +393,67 @@ def gen_daughterboard_pcb():
     write_png(os.path.join(OUT_DIR, "T_DaughterboardPCB_MS.png"), pack_ms(metallic, smoothness))
 
 
+# ===========================================================================
+# 7. BRAIDED NYLON TECHFLEX SLEEVED CABLE (T_BraidedCable_A/N/MS.png)
+# ===========================================================================
+def gen_braided_cable():
+    s = 512
+    y = np.arange(s)[:, None].astype(np.float32)
+    x = np.arange(s)[None, :].astype(np.float32)
+    freq = 2.0 * np.pi * 16.0 / s
+    # Criss-cross diamond basketweave braid (Techflex nylon sleeve!)
+    u = (x + y) * freq
+    v = (x - y) * freq
+    w1 = 0.5 + 0.5 * np.sin(u)
+    w2 = 0.5 + 0.5 * np.sin(v)
+    over = ((np.floor((x + y) / (s / 32.0)) + np.floor((x - y) / (s / 32.0))) % 2 == 0).astype(np.float32)
+    weave = over * w1 + (1.0 - over) * w2
+    micro = tileable_noise(s, 64, seed=707) * 0.12
+
+    height = 0.35 + weave * 0.55 + micro
+    # Dark charcoal-graphite braided nylon with subtle cobalt/copper accent weave thread!
+    accent = (np.sin(u * 0.25) > 0.92).astype(np.float32) * over
+    r = np.clip(0.11 + weave * 0.12 + accent * 0.28, 0.04, 0.7)
+    g = np.clip(0.13 + weave * 0.13 + accent * 0.12, 0.05, 0.7)
+    b = np.clip(0.17 + weave * 0.15 + accent * 0.04, 0.07, 0.7)
+    albedo = np.stack([r, g, b], axis=-1)
+
+    metallic = np.clip(0.08 + accent * 0.35, 0.0, 0.6)
+    smoothness = np.clip(0.28 + weave * 0.26, 0.1, 0.65)
+
+    write_png(os.path.join(OUT_DIR, "T_BraidedCable_A.png"), (albedo * 255).astype(np.uint8))
+    write_png(os.path.join(OUT_DIR, "T_BraidedCable_N.png"), height_to_normal(height, 3.6))
+    write_png(os.path.join(OUT_DIR, "T_BraidedCable_MS.png"), pack_ms(metallic, smoothness))
+
+
+# ===========================================================================
+# 8. INDUSTRIAL PSU DIAMOND-TREAD & HAZARD FLOOR/TRIM (T_PsuHazardSteel_A/N/MS.png)
+# ===========================================================================
+def gen_psu_hazard_steel():
+    s = 512
+    y = np.arange(s)[:, None].astype(np.float32)
+    x = np.arange(s)[None, :].astype(np.float32)
+    grain = fbm_tileable(s, [16, 48, 128], seed=808)
+
+    # Diagonal high-visibility safety yellow / industrial charcoal hazard stripes with brushed wear
+    stripe = (((x + y) % 128.0) < 64.0).astype(np.float32)
+    edge = np.minimum(((x + y) % 64.0), 64.0 - ((x + y) % 64.0))
+    seam = np.clip(1.0 - edge / 2.2, 0.0, 1.0)
+
+    r = np.where(stripe > 0.5, 0.86, 0.15) + (grain - 0.5) * 0.08 - seam * 0.08
+    g = np.where(stripe > 0.5, 0.64, 0.17) + (grain - 0.5) * 0.07 - seam * 0.08
+    b = np.where(stripe > 0.5, 0.10, 0.21) + (grain - 0.5) * 0.06 - seam * 0.06
+    albedo = np.clip(np.stack([r, g, b], axis=-1), 0.04, 0.95)
+
+    height = 0.50 + (grain - 0.5) * 0.20 + stripe * 0.04 - seam * 0.15
+    metallic = np.where(stripe > 0.5, 0.12, 0.65)
+    smoothness = np.clip(0.42 + (grain - 0.5) * 0.18, 0.15, 0.68)
+
+    write_png(os.path.join(OUT_DIR, "T_PsuHazardSteel_A.png"), (albedo * 255).astype(np.uint8))
+    write_png(os.path.join(OUT_DIR, "T_PsuHazardSteel_N.png"), height_to_normal(height, 2.4))
+    write_png(os.path.join(OUT_DIR, "T_PsuHazardSteel_MS.png"), pack_ms(metallic, smoothness))
+
+
 if __name__ == "__main__":
     gen_chassis_steel()
     gen_workshop_wood()
@@ -400,4 +461,6 @@ if __name__ == "__main__":
     gen_workshop_wall()
     gen_workshop_floor()
     gen_daughterboard_pcb()
+    gen_braided_cable()
+    gen_psu_hazard_steel()
     print("GENERATED_ENV_TEXTURES:", sorted(os.listdir(OUT_DIR)))

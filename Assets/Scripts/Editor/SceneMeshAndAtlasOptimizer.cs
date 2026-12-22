@@ -410,7 +410,10 @@ namespace MicroRepair.Editor
                 "Blender_Chest_Lid",
                 "Blender_Winch_Drum",
                 "Blender_Winch_CrankArm",
-                "Blender_Winch_CrankHandle"
+                "Blender_Winch_CrankHandle",
+                "Blender_PSU_Transformer",
+                "Blender_PSU_BulkCap_0",
+                "Blender_PSU_BulkCap_1"
             };
 
             string[] materialProtectedNames =

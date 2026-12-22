@@ -86,6 +86,7 @@ namespace MicroRepair.Editor
             if (ApplyFrayedCable()) s2++;
             if (ApplyRamWinch()) s2++;
             s2 += ApplyMotherboardLandmarks();
+            s2 += ApplyPsuInternals(mats);
 
             // Stage 3-5: Motherboard PCB PBR, Chassis Steel & Daughterboard PBR, Workshop Lighting, Ambient Dust Motes, Probes & ACES
             ApplyMotherboardPcbPbr(mats);
@@ -196,6 +197,12 @@ namespace MicroRepair.Editor
             var texSubPcbA  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_DaughterboardPCB_A.png");
             var texSubPcbN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_DaughterboardPCB_N.png");
             var texSubPcbMS = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_DaughterboardPCB_MS.png");
+            var texBraidA   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_BraidedCable_A.png");
+            var texBraidN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_BraidedCable_N.png");
+            var texBraidMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_BraidedCable_MS.png");
+            var texHazA     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_PsuHazardSteel_A.png");
+            var texHazN     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_PsuHazardSteel_N.png");
+            var texHazMS    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_PsuHazardSteel_MS.png");
 
             var dict = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
 
@@ -344,6 +351,8 @@ namespace MicroRepair.Editor
             Make("M_Env_WorkshopWall",    "#FFFFFF", 0.00f, 0.22f, texWallN,   0.45f, texWallMS,  texWallA,  null, 0f, false, 1f, Vector2.one);
             Make("M_Env_WorkshopFloor",   "#FFFFFF", 0.00f, 0.44f, texFloorN,  0.52f, texFloorMS, texFloorA, null, 0f, false, 1f, Vector2.one);
             Make("M_Env_DaughterboardPCB","#FFFFFF", 0.78f, 0.72f, texSubPcbN, 0.65f, texSubPcbMS,texSubPcbA,null, 0f, false, 1f, Vector2.one);
+            Make("M_Env_BraidedCable",    "#FFFFFF", 0.25f, 0.45f, texBraidN,  0.70f, texBraidMS, texBraidA, null, 0f, false, 1f, Vector2.one);
+            Make("M_Env_PsuHazardSteel",  "#FFFFFF", 0.35f, 0.50f, texHazN,    0.55f, texHazMS,   texHazA,   null, 0f, false, 1f, Vector2.one);
 
             return dict;
         }
@@ -975,6 +984,11 @@ namespace MicroRepair.Editor
                 ("VRM_Power_Section",      "Landmark_VRMPowerSection.fbx"),
                 ("Back_IO_Panel",          "Landmark_BackIOPanel.fbx"),
                 ("Hard_Drive_3_5",         "Landmark_HardDrive35.fbx"),
+                ("RAM_Slots_Area",         "Landmark_RamSlotsArea.fbx"),
+                ("Expansion_Slots_Area",   "Landmark_ExpansionSlotsArea.fbx"),
+                ("Integrated_Circuits_ICs","Landmark_MotherboardICs.fbx"),
+                ("Southbridge_Cap_0",      "Part_BoardCap_Decorative.fbx"),
+                ("Southbridge_Cap_1",      "Part_BoardCap_Decorative.fbx"),
                 ("Workshop_Room_Static",   "Landmark_WorkshopRoom.fbx"),
             };
 
@@ -986,6 +1000,90 @@ namespace MicroRepair.Editor
                 DisableOwnRenderer(go);
                 if (ReplaceVisualChild(go.transform, $"{Stage2ModelsDir}/{fbx}") != null) count++;
             }
+            return count;
+        }
+
+        private static int ApplyPsuInternals(Dictionary<string, Material> mats)
+        {
+            int count = 0;
+            var psuRoot = FindObjectEvenIfInactive("PSU_WalkIn_Enclosure");
+            if (psuRoot != null)
+            {
+                // Giant HV Transformer mounted at PSU_Transformer_Core's exact localPosition with clean scale (1,1,1)!
+                Transform xfmCore = psuRoot.transform.Find("PSU_Transformer_Core");
+                Transform xfmCoil = psuRoot.transform.Find("PSU_Copper_Coil");
+                if (xfmCore != null)
+                {
+                    DisableOwnRenderer(xfmCore.gameObject);
+                    if (xfmCoil != null) DisableOwnRenderer(xfmCoil.gameObject);
+                    var inst = ReplaceVisualChild(psuRoot.transform, $"{Stage2ModelsDir}/Landmark_PSUTransformer.fbx", "Blender_PSU_Transformer");
+                    if (inst != null)
+                    {
+                        inst.transform.localPosition = xfmCore.localPosition;
+                        count++;
+                    }
+                }
+
+                // Twin 450V Giant Bulk Electrolytic Capacitors at exact localPositions with clean scale (1,1,1)!
+                for (int i = 0; i < 2; i++)
+                {
+                    Transform bcap = psuRoot.transform.Find($"PSU_Bulk_Cap_{i}");
+                    if (bcap == null) continue;
+                    DisableOwnRenderer(bcap.gameObject);
+                    var inst = ReplaceVisualChild(psuRoot.transform, $"{Stage2ModelsDir}/Part_PSUBulkCap.fbx", $"Blender_PSU_BulkCap_{i}");
+                    if (inst != null)
+                    {
+                        inst.transform.localPosition = bcap.localPosition;
+                        count++;
+                    }
+                }
+
+                // Industrial Fuse Cabinet with copper busbars & safety frame around Fuse_Slot_F1/F2/F3
+                Transform fusePanel = psuRoot.transform.Find("PSU_Fuse_Panel");
+                if (fusePanel != null)
+                {
+                    DisablePrimitiveRenderer(fusePanel, "Fuse_Cabinet_Static");
+                    DisablePrimitiveRenderer(fusePanel, "Fuse_Board_Back");
+                    DisablePrimitiveRenderer(fusePanel, "Fuse_Cabinet_Frame_Top");
+                    DisablePrimitiveRenderer(fusePanel, "Fuse_Cabinet_Frame_Bottom");
+                    DisablePrimitiveRenderer(fusePanel, "Fuse_Cabinet_Frame_Left");
+                    DisablePrimitiveRenderer(fusePanel, "Fuse_Cabinet_Frame_Right");
+                    if (ReplaceVisualChild(fusePanel, $"{Stage2ModelsDir}/Station_FuseCabinet.fbx") != null) count++;
+                }
+
+                // PSU Service Door Hatch (stamped steel) + Caution Trim (yellow/black hazard stripes!)
+                Transform door = psuRoot.transform.Find("PSU_Service_Door");
+                if (door != null)
+                {
+                    Transform hatch = door.Find("Door_Hatch_Panel");
+                    if (hatch != null && mats.TryGetValue("M_Env_ChassisSteel", out var sMat))
+                    {
+                        var mr = hatch.GetComponent<MeshRenderer>();
+                        if (mr != null) { mr.sharedMaterial = sMat; EditorUtility.SetDirty(mr); count++; }
+                    }
+                    Transform caution = door.Find("Door_Caution_Trim");
+                    if (caution != null && mats.TryGetValue("M_Env_PsuHazardSteel", out var hMat))
+                    {
+                        var mr = caution.GetComponent<MeshRenderer>();
+                        if (mr != null) { mr.sharedMaterial = hMat; EditorUtility.SetDirty(mr); count++; }
+                    }
+                }
+            }
+
+            // Polish PSU Stabilizer Puzzle PBR materials (metallic/smoothness sheen without breaking colors or emission!)
+            void PolishMat(string path, float met, float sm)
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (m == null) return;
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", met);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", sm);
+                EditorUtility.SetDirty(m);
+            }
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Gold.mat",     0.94f, 0.84f);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_AmberBus.mat", 0.82f, 0.72f);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_BlueBus.mat",  0.82f, 0.72f);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Glass.mat",    0.06f, 0.94f);
+
             return count;
         }
 
@@ -1042,19 +1140,29 @@ namespace MicroRepair.Editor
             // (GameObject name, uvScale in local units -> crisp ~4.5m panel tiles in world space!)
             var targets = new[]
             {
-                ("Interior_Chassis_Walls", 0.032f),
-                ("Chassis_Floor_And_Tray", 0.032f),
-                ("PSU_Walls_DarkSteel",    0.22f),
-                ("Drive_Bay_Rack",         0.045f),
-                ("Power_Supply_Unit",      0.045f),
-                ("GPU_Divider_Static",     0.18f),
-                ("South_Vacuum_Shelf",     0.22f),
+                ("Interior_Chassis_Walls",   0.032f),
+                ("Chassis_Floor_And_Tray",   0.032f),
+                ("PSU_Walls_DarkSteel",      0.22f),
+                ("PSU_Walls_DarkSteel_Batch",0.22f),
+                ("PSU_Multimeter_Shelf",     0.45f),
+                ("PSU_Spare_Fuse_Tray",      0.45f),
+                ("Drive_Bay_Rack",           0.045f),
+                ("Power_Supply_Unit",        0.045f),
+                ("GPU_Divider_Static",       0.18f),
+                ("South_Vacuum_Shelf",       0.22f),
             };
 
             foreach (var (goName, uvScale) in targets)
             {
                 var go = FindObjectEvenIfInactive(goName);
                 if (go != null) ApplyBoxUvToGameObject(go, goName, uvScale, steelMat);
+            }
+
+            // Apply Braided Techflex Nylon Cable Sleeving to Cables_And_Wiring!
+            if (mats.TryGetValue("M_Env_BraidedCable", out var braidMat) && braidMat != null)
+            {
+                var cables = FindObjectEvenIfInactive("Cables_And_Wiring");
+                if (cables != null) ApplyBoxUvToGameObject(cables, "Cables_And_Wiring", 0.25f, braidMat);
             }
 
             // Also apply Emerald Daughterboard PCB PBR to Upper_L_Board_Static walkways & steel to Spare Capacitor Pallet!
@@ -1343,10 +1451,20 @@ namespace MicroRepair.Editor
                 sceneCamGo.transform.LookAt(new Vector3(150.05f, 1.05f, 0.12f));
                 RenderCamera(cam, "unity_scene_workshop.png");
 
-                // Hero GPU Graphics Card close-up (dual circular fan cowls, aluminum fins, copper heatpipes, chassis steel!)
+                // Hero GPU Graphics Card close-up (dual circular fan cowls, aluminum fins, copper heatpipes, PCIe armored slots!)
                 sceneCamGo.transform.position = new Vector3(5.8f, 6.2f, -14.2f);
                 sceneCamGo.transform.LookAt(new Vector3(-5.8f, 5.2f, -4.5f));
                 RenderCamera(cam, "unity_scene_gpu_closeup.png");
+
+                // PSU Walk-In Interior: Giant HV Transformer + Bulk Caps + Industrial Fuse Cabinet + Stamped Steel Walls!
+                sceneCamGo.transform.position = new Vector3(-11.2f, 2.3f, -29.8f);
+                sceneCamGo.transform.LookAt(new Vector3(-16.2f, 1.7f, -34.2f));
+                RenderCamera(cam, "unity_scene_psu_interior.png");
+
+                // PSU Walk-In Service Door (stamped steel hatch + yellow/black hazard caution stripes!)
+                sceneCamGo.transform.position = new Vector3(-9.5f, 2.2f, -20.5f);
+                sceneCamGo.transform.LookAt(new Vector3(-9.5f, 2.0f, -25.4f));
+                RenderCamera(cam, "unity_scene_psu_door.png");
             }
             finally
             {
