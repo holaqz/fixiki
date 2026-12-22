@@ -89,6 +89,7 @@ def build_palette():
         "brass":           get_mat("M_Hero_Brass",           "#DFB145", 0.92, 0.30),
         "gold_24k":        get_mat("M_Hero_Gold24K",         "#FFCC33", 0.98, 0.16, "#FFB81C", 0.35),
         "brushed_steel":   get_mat("M_Hero_BrushedSteel",    "#C6CFD9", 0.92, 0.26),
+        "fan_blade":       get_mat("M_Hero_FanBlade",        "#46566A", 0.42, 0.34),
         "chrome_mirror":   get_mat("M_Hero_ChromeMirror",    "#E8EFF6", 0.98, 0.08),
         "dark_oxide":      get_mat("M_Hero_DarkOxideMetal",  "#3B424D", 0.88, 0.34),
         "cap_blue_sleeve": get_mat("M_Hero_CapSleeveBlue",   "#184B9E", 0.32, 0.28),
@@ -263,14 +264,32 @@ def export_collection_fbx(col, filepath):
     objs = list(col.objects)
     if not objs:
         return
-    with bpy.context.temp_override(selected_objects=objs, active_object=objs[0]):
-        bpy.ops.export_scene.fbx(
-            filepath=filepath, use_selection=True, global_scale=1.0,
-            apply_unit_scale=True, apply_scale_options="FBX_SCALE_ALL",
-            axis_forward="-Z", axis_up="Y", bake_space_transform=True,
-            object_types={"MESH", "EMPTY"}, mesh_smooth_type="FACE",
-            use_tspace=True, path_mode="AUTO",
-        )
+    rot180 = Matrix.Rotation(math.pi, 4, "Z")
+    saved_locs = []
+    for o in objs:
+        saved_locs.append((o, o.location.copy()))
+        o.location.x = -o.location.x
+        o.location.y = -o.location.y
+        if o.type == "MESH" and o.data is not None:
+            o.data.transform(rot180)
+            o.data.update()
+    bpy.context.view_layer.update()
+    try:
+        with bpy.context.temp_override(selected_objects=objs, active_object=objs[0]):
+            bpy.ops.export_scene.fbx(
+                filepath=filepath, use_selection=True, global_scale=1.0,
+                apply_unit_scale=True, apply_scale_options="FBX_SCALE_ALL",
+                axis_forward="-Z", axis_up="Y", bake_space_transform=True,
+                object_types={"MESH", "EMPTY"}, mesh_smooth_type="FACE",
+                use_tspace=True, path_mode="AUTO",
+            )
+    finally:
+        for o, loc in saved_locs:
+            o.location = loc
+            if o.type == "MESH" and o.data is not None:
+                o.data.transform(rot180)
+                o.data.update()
+        bpy.context.view_layer.update()
 
 
 # ===========================================================================
@@ -745,7 +764,7 @@ def build_fan_rotor_120mm(mats):
         (2.80,  2.35),
     ]
     bm = bm_lathe(hub_prof, segments=32, axis="Y")
-    hub = create_mesh_obj("Fan_HubDrum", bm, mats["slate_dark"], col)
+    hub = create_mesh_obj("Fan_HubDrum", bm, mats["fan_blade"], col)
     set_smooth_with_bevel(hub, 0.0)
     parts.append(hub)
 
@@ -804,7 +823,7 @@ def build_fan_rotor_120mm(mats):
         bm.faces.new(list(reversed(rings[0])))
         bm.faces.new(rings[-1])
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        blade = create_mesh_obj(f"Fan_Blade_{b_idx}", bm, mats["rubber_grip"], col)
+        blade = create_mesh_obj(f"Fan_Blade_{b_idx}", bm, mats["fan_blade"], col)
         set_smooth_with_bevel(blade, 0.0)
         parts.append(blade)
 

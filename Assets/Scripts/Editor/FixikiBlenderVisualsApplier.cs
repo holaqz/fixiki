@@ -156,7 +156,8 @@ namespace MicroRepair.Editor
         private static Dictionary<string, Material> BuildOrUpdatePbrMaterials()
         {
             EnsureFolder(MaterialsDir);
-            Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader litShader = Shader.Find("Universal Render Pipeline/Lit");
+            if (litShader == null) litShader = Shader.Find("Standard");
 
             var texMetalN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_BrushedMetal_N.png");
             var texMetalMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_BrushedMetal_MS.png");
@@ -283,6 +284,7 @@ namespace MicroRepair.Editor
             Make("M_Hero_Brass",          "#DFB145", 0.92f, 0.72f, texMetalN,  0.24f, texMetalMS, null, null, 0f, false, 1f, t2);
             Make("M_Hero_Gold24K",        "#FFCE38", 0.96f, 0.84f, texMetalN,  0.14f, null,       null, "#FFB81C", 0.25f, false, 1f, t2);
             Make("M_Hero_BrushedSteel",   "#C8D2DC", 0.92f, 0.76f, texMetalN,  0.32f, texMetalMS, null, null, 0f, false, 1f, new Vector2(2.2f, 2.2f));
+            Make("M_Hero_FanBlade",       "#46566A", 0.42f, 0.66f, texMetalN,  0.22f, null,       null, null, 0f, false, 1f, t2);
             Make("M_Hero_ChromeMirror",   "#E8EFF6", 0.98f, 0.94f, null,       0.00f, null);
             Make("M_Hero_DarkOxideMetal", "#3C4450", 0.86f, 0.64f, texMetalN,  0.30f, null,       null, null, 0f, false, 1f, t2);
             Make("M_Hero_OledGlass",      "#08111A", 0.12f, 0.94f, null,       0.00f, null);
@@ -308,8 +310,8 @@ namespace MicroRepair.Editor
             Make("M_Hero_EsdMatTeal",     "#1E6D7C", 0.00f, 0.30f, texPlastN,  0.35f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
             Make("M_Hero_WoodWarm",       "#9E7048", 0.00f, 0.38f, texKraftN,  0.32f, null,       null, null, 0f, false, 1f, new Vector2(2f, 4f));
 
-            // Stage 3 Motherboard PCB PBR Material (tiled 5x6 across the 40m x 50m board!)
-            Make("M_Hero_MotherboardPCB", "#FFFFFF", 0.90f, 0.82f, texPcbN,    0.70f, texPcbMS, texPcbA, null, 0f, false, 1f, new Vector2(5f, 6f));
+            // Stage 3 Motherboard PCB PBR Material (4:5 exact aspect tiling across 160x200 board!)
+            Make("M_Hero_MotherboardPCB", "#FFFFFF", 0.85f, 0.76f, texPcbN,    0.72f, texPcbMS, texPcbA, null, 0f, false, 1f, new Vector2(4f, 5f));
 
             return dict;
         }
@@ -466,7 +468,8 @@ namespace MicroRepair.Editor
             var pomoComp = drone.GetComponent<VRPomogator>();
             AssignSerializedRenderer(pomoComp, "antennaTipRenderer", FindChildRenderer(inst, "Pomogator_AntennaOrb"));
 
-            var fx = inst.GetComponent<VRPomogatorVisualFX>() ?? inst.AddComponent<VRPomogatorVisualFX>();
+            var fx = inst.GetComponent<VRPomogatorVisualFX>();
+            if (fx == null) fx = inst.AddComponent<VRPomogatorVisualFX>();
             fx.Configure(FindChildTransform(inst, "Pomogator_WingLeft"), FindChildTransform(inst, "Pomogator_WingRight"));
             EditorUtility.SetDirty(fx);
 
@@ -955,6 +958,14 @@ namespace MicroRepair.Editor
             var pcb = FindObjectEvenIfInactive("Motherboard_PCB");
             if (pcb != null && mats.TryGetValue("M_Hero_MotherboardPCB", out var pcbMat))
             {
+                // Restore clean [0..1] planar cube UVs (SceneMeshAndAtlasOptimizer had squashed them into a 1/8x1/24 palette strip!)
+                var mf = pcb.GetComponent<MeshFilter>();
+                Mesh cubeMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+                if (mf != null && cubeMesh != null)
+                {
+                    mf.sharedMesh = cubeMesh;
+                    EditorUtility.SetDirty(mf);
+                }
                 var mr = pcb.GetComponent<MeshRenderer>();
                 if (mr != null)
                 {
@@ -1017,9 +1028,11 @@ namespace MicroRepair.Editor
 
         private static void EnsureProbe(string name, Vector3 pos, Vector3 size, float intensity)
         {
-            GameObject go = FindObjectEvenIfInactive(name) ?? new GameObject(name);
+            GameObject go = FindObjectEvenIfInactive(name);
+            if (go == null) go = new GameObject(name);
             go.transform.position = pos;
-            var rp = go.GetComponent<ReflectionProbe>() ?? go.AddComponent<ReflectionProbe>();
+            var rp = go.GetComponent<ReflectionProbe>();
+            if (rp == null) rp = go.AddComponent<ReflectionProbe>();
             rp.mode = ReflectionProbeMode.Realtime;
             rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
             rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
@@ -1063,15 +1076,35 @@ namespace MicroRepair.Editor
                 cam.nearClipPlane = 0.05f;
                 cam.farClipPlane = 250f;
 
-                // Giant PC Interior: looking across Motherboard_PCB, Workbench + Soldering Iron + Tape, Capacitor Station, GPU, Fans!
-                sceneCamGo.transform.position = new Vector3(-6.2f, 3.6f, 11.8f);
-                sceneCamGo.transform.LookAt(new Vector3(-11.0f, 0.9f, 5.5f));
+                // Giant PC Interior: Workbench + Soldering Iron + Tape + Capacitor Station (clean unobstructed angle!)
+                sceneCamGo.transform.position = new Vector3(-8.4f, 2.5f, 8.8f);
+                sceneCamGo.transform.LookAt(new Vector3(-11.2f, 0.95f, 5.8f));
                 RenderCamera(cam, "unity_scene_workbench_cap.png");
 
                 // Wide overview of Giant PC Interior (Motherboard PCB traces, GPU, CPU Cooler, curved Fan Rotors!)
                 sceneCamGo.transform.position = new Vector3(16.5f, 12.0f, -18.5f);
                 sceneCamGo.transform.LookAt(new Vector3(-3.0f, 2.2f, 4.0f));
                 RenderCamera(cam, "unity_scene_pc_overview.png");
+
+                // Hero Landmarks Close-Up: CPU Tower Cooler + Northbridge Heatsink + RAM Winch
+                sceneCamGo.transform.position = new Vector3(9.5f, 6.0f, 2.8f);
+                sceneCamGo.transform.LookAt(new Vector3(-3.5f, 4.0f, 11.8f));
+                RenderCamera(cam, "unity_scene_cpu_landmarks.png");
+
+                // RAM Winch close-up in-situ
+                sceneCamGo.transform.position = new Vector3(8.2f, 1.9f, -0.8f);
+                sceneCamGo.transform.LookAt(new Vector3(6.3f, 0.95f, 1.4f));
+                RenderCamera(cam, "unity_scene_ram_winch.png");
+
+                // Star Chest close-up inside PSU Walk-In (looking from inside enclosure toward chest)
+                sceneCamGo.transform.position = new Vector3(-7.65f, 1.35f, -33.2f);
+                sceneCamGo.transform.LookAt(new Vector3(-7.65f, 0.48f, -35.4f));
+                RenderCamera(cam, "unity_scene_star_chest.png");
+
+                // Frayed Cable + Spare Capacitor + Workbench close-up in-situ
+                sceneCamGo.transform.position = new Vector3(-11.8f, 2.2f, -0.8f);
+                sceneCamGo.transform.LookAt(new Vector3(-13.5f, 1.0f, 2.0f));
+                RenderCamera(cam, "unity_scene_frayed_cable.png");
 
                 // Pomogator + Flashlight + Portal close-up in-situ
                 sceneCamGo.transform.position = new Vector3(-1.4f, 1.85f, -22.8f);
@@ -1159,14 +1192,14 @@ namespace MicroRepair.Editor
                     "unity_urp_hero_tools.png",
                     new[]
                     {
-                        ("VR_Pomogator_Drone",       new Vector3(-0.92f, 0.04f,  0.00f), new Vector3(0f, 18f, 0f), 1.0f),
-                        ("VR_Tool_SolderingIron",    new Vector3(-0.56f, 0.02f, -0.05f), new Vector3(-28f, 26f, 0f), 1.0f),
-                        ("VR_Tool_VacuumBrush",      new Vector3(-0.24f, 0.00f, -0.04f), new Vector3(-22f, 24f, 0f), 1.0f),
-                        ("VR_Tool_Flashlight",       new Vector3( 0.10f, 0.02f,  0.00f), new Vector3(16f, 136f, 0f), 1.0f),
-                        ("VR_Tool_CrossScrewdriver", new Vector3( 0.42f, 0.04f, -0.02f), new Vector3(-34f, 24f, 0f), 1.0f),
-                        ("VR_Tool_StarScrewdriver",  new Vector3( 0.66f, 0.04f, -0.02f), new Vector3(-34f, 24f, 0f), 1.0f),
+                        ("VR_Pomogator_Drone",       new Vector3(-0.92f, 0.04f,  0.00f), new Vector3(0f,  18f, 0f), 1.0f),
+                        ("VR_Tool_SolderingIron",    new Vector3(-0.56f, 0.04f,  0.05f), new Vector3(28f, 206f, 0f), 1.0f),
+                        ("VR_Tool_VacuumBrush",      new Vector3(-0.24f, 0.02f,  0.06f), new Vector3(22f, 204f, 0f), 1.0f),
+                        ("VR_Tool_Flashlight",       new Vector3( 0.12f, 0.02f,  0.00f), new Vector3(16f, 152f, 0f), 1.0f),
+                        ("VR_Tool_CrossScrewdriver", new Vector3( 0.42f, 0.04f,  0.02f), new Vector3(34f, 204f, 0f), 1.0f),
+                        ("VR_Tool_StarScrewdriver",  new Vector3( 0.66f, 0.04f,  0.02f), new Vector3(34f, 204f, 0f), 1.0f),
                         ("VR_Tool_Tape",             new Vector3( 0.88f, -0.14f, -0.06f), new Vector3(-14f, 22f, 0f), 1.0f),
-                        ("VR_Teleport_Beacon_Flag",  new Vector3( 1.15f, -0.20f,  0.06f), new Vector3(0f, 20f, 0f), 0.42f),
+                        ("VR_Teleport_Beacon_Flag",  new Vector3( 1.10f, -0.20f,  0.06f), new Vector3(0f,  16f, 0f), 0.42f),
                     },
                     new Vector3(0.12f, 0.62f, -2.95f),
                     new Vector3(0.12f, 0.04f, 0.0f)

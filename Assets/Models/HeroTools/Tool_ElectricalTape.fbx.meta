@@ -1,0 +1,296 @@
+fileFormatVersion: 2
+guid: c90fbe94b570230448242974e6c0e500
+ModelImporter:
+  serializedVersion: 24300
+  internalIDToNameTable: []
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_AmberLED
+    second: {fileID: 2100000, guid: 080f3e405bb20fc40932f8c98736e742, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_AntennaOrb
+    second: {fileID: 2100000, guid: e1da8a418a44b014d829d9db4f63f5cf, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_BlueAccent
+    second: {fileID: 2100000, guid: 8d7af0fc25065964786ef50904ebe35c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_Brass
+    second: {fileID: 2100000, guid: 66456f7ea7aa6604f91ace8723832e2f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_BristleCyan
+    second: {fileID: 2100000, guid: 24db3e6aa3e8a8e4089833a5c3ccdb48, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_BrushedSteel
+    second: {fileID: 2100000, guid: 66225904b50079348bf2f8adb6669cc4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_CapCharred
+    second: {fileID: 2100000, guid: fc94407ef18c26d43ae229504acc96f6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_CapOozeCrust
+    second: {fileID: 2100000, guid: b21e9b8e77c07f74a8f8bcb43e25a5f6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_CapSleeveBlue
+    second: {fileID: 2100000, guid: f0f4804854c421c4ab21f42ad8246509, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_CeramicWhite
+    second: {fileID: 2100000, guid: 3b501ff4366c2e7458432250fb090791, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_ChromeMirror
+    second: {fileID: 2100000, guid: 593297113e1667747a3500a35603ac76, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_ClearAcrylic
+    second: {fileID: 2100000, guid: 2444fe190aedb584483d74500b687f66, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_Copper
+    second: {fileID: 2100000, guid: aebc0d37e39a8b2459c1dc57aafe839c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_CyanAccent
+    second: {fileID: 2100000, guid: 535da3125a165714bbec0c444513bead, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_CyanGlow
+    second: {fileID: 2100000, guid: 979a07eb44a0b91459cc0b8348b666ec, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_DarkOxideMetal
+    second: {fileID: 2100000, guid: ad1f7cf116bacd348b09d1f83abc6e54, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_EsdMatTeal
+    second: {fileID: 2100000, guid: 0d8d926ab7e15884e8b9424dd05d626b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_FanBlade
+    second: {fileID: 2100000, guid: d51f91e31837500459c047dad747288b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_FlagBanner
+    second: {fileID: 2100000, guid: eaee26f89fd26974597424fd96b67183, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_FlashlightLens
+    second: {fileID: 2100000, guid: 70fd97403a653764b931e65dc4cc1c56, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_FuseGlass
+    second: {fileID: 2100000, guid: 659310284d04b374084f15a6db8b9eae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_Gold24K
+    second: {fileID: 2100000, guid: 5953b5a5b8a22b04098b3f540e823163, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_GreenLED
+    second: {fileID: 2100000, guid: d6f0e790106156a4289222b5dc6752c0, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_HoloPuck
+    second: {fileID: 2100000, guid: d78aace291ad572458142d6876235d1b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_IronTipHot
+    second: {fileID: 2100000, guid: f5361197d3d287340978decf03458cba, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_KraftCardboard
+    second: {fileID: 2100000, guid: c375f0f6d50ecc646b00ace2ce19dac4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_MotherboardPCB
+    second: {fileID: 2100000, guid: 52a5b3b9fd52255448cdacfdb8fcaaed, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_OledGlass
+    second: {fileID: 2100000, guid: 36a514eee6e12f14c902497bbf57cd55, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_OrangeAccent
+    second: {fileID: 2100000, guid: f02360a8b0f6a4443bbb264751a38f1a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_PortalOrange
+    second: {fileID: 2100000, guid: b3bde170e3e7ce940a66b15da703b16e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_RamPcbDark
+    second: {fileID: 2100000, guid: 9b8f2e6d7be62db4591fe96fefe3a28d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_RedAccent
+    second: {fileID: 2100000, guid: a03182c0032e5a24ea3c7335d26cec56, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_RubberGrip
+    second: {fileID: 2100000, guid: 6c0417f12e3367546998a7b27ab277a6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_SlateDark
+    second: {fileID: 2100000, guid: ef90fa1b6367023438102f3d0800465e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_TapeVinylBlue
+    second: {fileID: 2100000, guid: ae74da797c53ca740bf1fdf3433f589e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_WoodWarm
+    second: {fileID: 2100000, guid: e1b91ac2306515f4390ead5d7d3adf13, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_YellowAccent
+    second: {fileID: 2100000, guid: 12608719071da8248a60787f956acf02, type: 2}
+  materials:
+    materialImportMode: 1
+    materialName: 0
+    materialSearch: 1
+    materialLocation: 1
+    searchTexturesGlobally: 0
+  animations:
+    legacyGenerateAnimations: 4
+    bakeSimulation: 0
+    resampleCurves: 1
+    optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
+    motionNodeName: 
+    animationImportErrors: 
+    animationImportWarnings: 
+    animationRetargetingWarnings: 
+    animationDoRetargetingWarnings: 0
+    importAnimatedCustomProperties: 0
+    importConstraints: 0
+    animationCompression: 1
+    animationRotationError: 0.5
+    animationPositionError: 0.5
+    animationScaleError: 0.5
+    animationWrapMode: 0
+    extraExposedTransformPaths: []
+    extraUserProperties: []
+    clipAnimations: []
+    isReadable: 1
+  meshes:
+    lODScreenPercentages: []
+    globalScale: 1
+    meshCompression: 0
+    addColliders: 0
+    useSRGBMaterialColor: 1
+    sortHierarchyByName: 1
+    importPhysicalCameras: 1
+    importVisibility: 1
+    importBlendShapes: 0
+    importCameras: 0
+    importLights: 0
+    nodeNameCollisionStrategy: 1
+    fileIdsGeneration: 2
+    swapUVChannels: 0
+    generateSecondaryUV: 0
+    useFileUnits: 1
+    keepQuads: 0
+    weldVertices: 1
+    bakeAxisConversion: 0
+    preserveHierarchy: 0
+    skinWeightsMode: 0
+    maxBonesPerVertex: 4
+    minBoneWeight: 0.001
+    optimizeBones: 1
+    generateMeshLods: 0
+    meshLodGenerationFlags: 0
+    maximumMeshLod: -1
+    meshOptimizationFlags: -1
+    indexFormat: 0
+    secondaryUVAngleDistortion: 8
+    secondaryUVAreaDistortion: 15.000001
+    secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 1
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
+    secondaryUVPackMargin: 4
+    useFileScale: 1
+    strictVertexDataChecks: 0
+  tangentSpace:
+    normalSmoothAngle: 60
+    normalImportMode: 0
+    tangentImportMode: 3
+    normalCalculationMode: 4
+    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0
+    blendShapeNormalImportMode: 1
+    normalSmoothingSource: 0
+  referencedClips: []
+  importAnimation: 0
+  humanDescription:
+    serializedVersion: 3
+    human: []
+    skeleton: []
+    armTwist: 0.5
+    foreArmTwist: 0.5
+    upperLegTwist: 0.5
+    legTwist: 0.5
+    armStretch: 0.05
+    legStretch: 0.05
+    feetSpacing: 0
+    globalScale: 1
+    rootMotionBoneName: 
+    hasTranslationDoF: 0
+    hasExtraRoot: 0
+    skeletonHasParents: 1
+  lastHumanDescriptionAvatarSource: {instanceID: 0}
+  autoGenerateAvatarMappingIfUnspecified: 1
+  animationType: 2
+  humanoidOversampling: 1
+  avatarSetup: 0
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 1
+  importBlendShapeDeformPercent: 1
+  remapMaterialsIfMaterialImportModeIsNone: 0
+  additionalBone: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

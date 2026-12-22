@@ -268,25 +268,45 @@ def join_objects(objs, target_name, col, uv_scale=4.0):
 
 
 def export_collection_fbx(col, filepath):
+    """Export collection so Unity imports EVERY node (1-mesh or multi-mesh) with localRotation=(0,0,0)
+    and exact coordinate map Unity(X, Y, Z) = Blender(+X, +Z, +Y)."""
     bpy.context.view_layer.update()
     objs = list(col.objects)
     if not objs:
         return
-    with bpy.context.temp_override(selected_objects=objs, active_object=objs[0]):
-        bpy.ops.export_scene.fbx(
-            filepath=filepath,
-            use_selection=True,
-            global_scale=1.0,
-            apply_unit_scale=True,
-            apply_scale_options="FBX_SCALE_ALL",
-            axis_forward="-Z",
-            axis_up="Y",
-            bake_space_transform=True,
-            object_types={"MESH", "EMPTY"},
-            mesh_smooth_type="FACE",
-            use_tspace=True,
-            path_mode="AUTO",
-        )
+    rot180 = Matrix.Rotation(math.pi, 4, "Z")
+    saved_locs = []
+    for o in objs:
+        saved_locs.append((o, o.location.copy()))
+        o.location.x = -o.location.x
+        o.location.y = -o.location.y
+        if o.type == "MESH" and o.data is not None:
+            o.data.transform(rot180)
+            o.data.update()
+    bpy.context.view_layer.update()
+    try:
+        with bpy.context.temp_override(selected_objects=objs, active_object=objs[0]):
+            bpy.ops.export_scene.fbx(
+                filepath=filepath,
+                use_selection=True,
+                global_scale=1.0,
+                apply_unit_scale=True,
+                apply_scale_options="FBX_SCALE_ALL",
+                axis_forward="-Z",
+                axis_up="Y",
+                bake_space_transform=True,
+                object_types={"MESH", "EMPTY"},
+                mesh_smooth_type="FACE",
+                use_tspace=True,
+                path_mode="AUTO",
+            )
+    finally:
+        for o, loc in saved_locs:
+            o.location = loc
+            if o.type == "MESH" and o.data is not None:
+                o.data.transform(rot180)
+                o.data.update()
+        bpy.context.view_layer.update()
 
 
 # ===========================================================================
