@@ -25,10 +25,26 @@ namespace MicroRepair.VR
         [SerializeField] private float pcInteractRadius = 3.4f;
         [SerializeField] private bool startLocked = true;
 
+        [Header("Pull Handle (Simple Shop-Style Door)")]
+        [SerializeField] private Transform handleTransform;
+        [SerializeField] private float handleGrabRadius = 0.38f;
+        [SerializeField] private Renderer handleRenderer;
+
         private Quaternion _closedLocalRot;
         private float _currentAngle;
         private float _angularVelocity;
         private bool _wasNearClosed = true;
+
+        private Grabber _activePullGrabber;
+        private float _grabAngleOffset;
+        private MaterialPropertyBlock _handleMpb;
+        private float _pcHoverUntil = -1f;
+        private bool _lastHandleHighlight;
+        private Color _baseHandleColor = new Color(0.95f, 0.46f, 0.10f);
+        private bool _baseHandleColorCached;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         private readonly List<Grabber> _grabbers = new List<Grabber>();
         private readonly Dictionary<Grabber, Vector3> _prevGrabberWorldPos = new Dictionary<Grabber, Vector3>();
@@ -40,6 +56,10 @@ namespace MicroRepair.VR
 
         public bool IsLocked { get; private set; }
         public float CurrentAngle => _currentAngle;
+        public bool HasHandle => handleTransform != null;
+        public bool IsBeingPulled => _activePullGrabber != null;
+        public float MinAngle => minAngle;
+        public float MaxAngle => maxAngle;
 
         private void Awake()
         {
@@ -79,6 +99,44 @@ namespace MicroRepair.VR
             IsLocked = locked;
         }
 
+        public void ConfigureHandle(Transform handle, Renderer rend = null, float grabRadius = 0.38f)
+        {
+            handleTransform = handle;
+            handleRenderer = rend;
+            handleGrabRadius = Mathf.Max(0.18f, grabRadius);
+            _baseHandleColorCached = false;
+            CacheBaseHandleColor();
+            if (_handleMpb == null) _handleMpb = new MaterialPropertyBlock();
+            ApplyHandleHighlight(false);
+        }
+
+        public void SetUnlockKickSpeed(float kickDegPerSec)
+        {
+            unlockKickAngleSpeed = kickDegPerSec;
+        }
+
+        public void SetLockState(bool locked)
+        {
+            IsLocked = locked;
+            _activePullGrabber = null;
+            if (locked)
+            {
+                _currentAngle = 0f;
+                _angularVelocity = 0f;
+                if (hingePivot != null) hingePivot.localRotation = _closedLocalRot;
+                ApplyHandleHighlight(false);
+            }
+        }
+
+        public void SetAngleImmediateForTest(float angleDeg)
+        {
+            if (hingePivot == null) return;
+            IsLocked = false;
+            _currentAngle = Mathf.Clamp(angleDeg, minAngle, maxAngle);
+            _angularVelocity = 0f;
+            ClampAndApplyRotation();
+        }
+
         public void UnlockDoor()
         {
             if (!IsLocked) return;
@@ -111,16 +169,132 @@ namespace MicroRepair.VR
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             if (dt <= 0.00001f) return;
 
-            HandleHandPushes(dt);
-            HandleBodyPush(dt);
+            bool pulling = HandlePullGrab(dt);
+            if (!pulling)
+            {
+                HandleHandPushes(dt);
+                HandleBodyPush(dt);
+            }
             HandlePcFallback();
+            UpdateHandleVisual(pulling);
 
-            // Integrate angular velocity with smooth rotational damping
-            _currentAngle += _angularVelocity * dt;
-            _angularVelocity *= Mathf.Exp(-damping * dt);
-            if (Mathf.Abs(_angularVelocity) < 0.25f) _angularVelocity = 0f;
+            // Integrate angular velocity with smooth rotational damping when not actively held by handle
+            if (!pulling)
+            {
+                _currentAngle += _angularVelocity * dt;
+                _angularVelocity *= Mathf.Exp(-damping * dt);
+                if (Mathf.Abs(_angularVelocity) < 0.25f) _angularVelocity = 0f;
+            }
 
             ClampAndApplyRotation();
+        }
+
+        private bool HandlePullGrab(float dt)
+        {
+            if (handleTransform == null)
+            {
+                _activePullGrabber = null;
+                return false;
+            }
+
+            Quaternion closedWorldRot = hingePivot.parent != null
+                ? hingePivot.parent.rotation * _closedLocalRot
+                : _closedLocalRot;
+            Vector3 closedRight = closedWorldRot * Vector3.right;
+            Vector3 closedFwd = closedWorldRot * Vector3.forward;
+
+            // Start grab when an empty hand near the handle presses Grip/Trigger
+            if (_activePullGrabber == null)
+            {
+                for (int i = 0; i < _grabbers.Count; i++)
+                {
+                    Grabber g = _grabbers[i];
+                    if (g == null || !g.gameObject.activeInHierarchy || g.HoldingItem) continue;
+                    if (!IsGrabberHoldingButton(g)) continue;
+
+                    if (Vector3.Distance(g.transform.position, handleTransform.position) <= handleGrabRadius)
+                    {
+                        Vector3 toHand = g.transform.position - hingePivot.position;
+                        float handPhi = Mathf.Atan2(-Vector3.Dot(toHand, closedFwd), Vector3.Dot(toHand, closedRight)) * Mathf.Rad2Deg;
+                        _activePullGrabber = g;
+                        _grabAngleOffset = Mathf.DeltaAngle(handPhi, _currentAngle);
+                        VRHaptics.Pulse(g.HandSide, 0.30f, 0.25f, 0.03f);
+                        break;
+                    }
+                }
+            }
+
+            if (_activePullGrabber == null) return false;
+
+            // Release if button released, hand grabbed something else, or pulled way past reach
+            if (!_activePullGrabber.gameObject.activeInHierarchy ||
+                _activePullGrabber.HoldingItem ||
+                !IsGrabberHoldingButton(_activePullGrabber) ||
+                Vector3.Distance(_activePullGrabber.transform.position, hingePivot.position) > Mathf.Max(doorWidth + 1.2f, 2.2f))
+            {
+                _activePullGrabber = null;
+                return false;
+            }
+
+            Vector3 curToHand = _activePullGrabber.transform.position - hingePivot.position;
+            float curPhi = Mathf.Atan2(-Vector3.Dot(curToHand, closedFwd), Vector3.Dot(curToHand, closedRight)) * Mathf.Rad2Deg;
+            float rawTarget = curPhi + _grabAngleOffset;
+            float delta = Mathf.DeltaAngle(_currentAngle, rawTarget);
+            float desired = Mathf.Clamp(_currentAngle + delta, minAngle, maxAngle);
+            float nextAngle = Mathf.MoveTowards(_currentAngle, desired, 680f * dt);
+            _angularVelocity = ((nextAngle - _currentAngle) / dt) * 0.55f;
+            _currentAngle = nextAngle;
+            return true;
+        }
+
+        private void CacheBaseHandleColor()
+        {
+            if (_baseHandleColorCached || handleRenderer == null) return;
+            Material m = handleRenderer.sharedMaterial;
+            if (m != null)
+            {
+                if (m.HasProperty(BaseColorId)) _baseHandleColor = m.GetColor(BaseColorId);
+                else _baseHandleColor = m.color;
+            }
+            _baseHandleColorCached = true;
+        }
+
+        private void UpdateHandleVisual(bool pulling)
+        {
+            bool nearHand = false;
+            if (handleTransform != null && !pulling)
+            {
+                for (int i = 0; i < _grabbers.Count; i++)
+                {
+                    Grabber g = _grabbers[i];
+                    if (g == null || !g.gameObject.activeInHierarchy || g.HoldingItem) continue;
+                    if (Vector3.Distance(g.transform.position, handleTransform.position) <= handleGrabRadius)
+                    {
+                        nearHand = true;
+                        break;
+                    }
+                }
+            }
+            bool highlight = pulling || nearHand || Time.unscaledTime <= _pcHoverUntil;
+            if (highlight != _lastHandleHighlight)
+            {
+                _lastHandleHighlight = highlight;
+                ApplyHandleHighlight(highlight);
+            }
+        }
+
+        private void ApplyHandleHighlight(bool active)
+        {
+            if (handleRenderer == null) return;
+            CacheBaseHandleColor();
+            if (_handleMpb == null) _handleMpb = new MaterialPropertyBlock();
+            Color col = active ? new Color(1.0f, 0.80f, 0.24f) : _baseHandleColor;
+            float boost = active ? 0.85f : 0.0f;
+            handleRenderer.GetPropertyBlock(_handleMpb);
+            _handleMpb.SetColor(BaseColorId, col);
+            _handleMpb.SetColor(ColorId, col);
+            _handleMpb.SetColor(EmissionColorId, col * boost);
+            handleRenderer.SetPropertyBlock(_handleMpb);
         }
 
         private void HandleHandPushes(float dt)
@@ -161,7 +335,8 @@ namespace MicroRepair.VR
                 bool holdingGripOrTrig = IsGrabberHoldingButton(g);
 
                 // If player grips while touching door leaf and not holding an item, let them pull/swing it directly
-                if (holdingGripOrTrig && !g.HoldingItem && Mathf.Abs(localPos.z) <= grabReach)
+                // (when a dedicated pull handle is fitted, grabbing the handle handles 1:1 pulling cleanly)
+                if (handleTransform == null && holdingGripOrTrig && !g.HoldingItem && Mathf.Abs(localPos.z) <= grabReach)
                 {
                     float targetDelta = -Mathf.Rad2Deg * Mathf.Atan2(localPos.z, Mathf.Max(0.30f, localPos.x));
                     float step = Mathf.Clamp(targetDelta * 10f * dt, -300f * dt, 300f * dt);
@@ -219,20 +394,31 @@ namespace MicroRepair.VR
         private void HandlePcFallback()
         {
             Camera cam = Camera.main;
-            if (cam == null || !WasInteractPressed()) return;
+            if (cam == null) return;
 
             Vector3 doorCenter = hingePivot.TransformPoint(new Vector3(doorWidth * 0.5f, 0f, 0f));
             if (Vector3.Distance(cam.transform.position, doorCenter) > pcInteractRadius) return;
 
             Ray ray = new Ray(cam.transform.position, cam.transform.forward);
-            if (!Physics.Raycast(ray, out RaycastHit hit, pcInteractRadius)) return;
+            if (!Physics.Raycast(ray, out RaycastHit hit, pcInteractRadius, ~0, QueryTriggerInteraction.Collide)) return;
             if (hit.collider == null || !hit.collider.transform.IsChildOf(hingePivot)) return;
 
-            // Push away from camera view direction; if already near open limit, push closed!
+            bool hitHandle = handleTransform != null && (hit.collider.transform == handleTransform || hit.collider.transform.IsChildOf(handleTransform));
+            if (hitHandle)
+            {
+                _pcHoverUntil = Time.unscaledTime + 0.14f;
+            }
+
+            bool uiBlocked = UnityEngine.EventSystems.EventSystem.current != null &&
+                             UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject();
+            bool pressed = WasInteractPressed() || (hitHandle && !uiBlocked && WasMouseLeftPressed());
+            if (!pressed) return;
+
+            // Swing open / closed smoothly with crisp momentum
             float openMid = (minAngle + maxAngle) * 0.5f;
             bool isOpen = Mathf.Abs(_currentAngle) > Mathf.Abs(openMid) * 0.45f;
             float openDir = Mathf.Abs(maxAngle) >= Mathf.Abs(minAngle) ? 1f : -1f;
-            _angularVelocity = (isOpen ? -openDir : openDir) * 145f;
+            _angularVelocity = (isOpen ? -openDir : openDir) * 280f;
             ProceduralAudio.Instance.PlayClick();
         }
 
@@ -286,6 +472,21 @@ namespace MicroRepair.VR
             {
                 return InputBridge.Instance.LeftGrip > 0.35f || InputBridge.Instance.LeftTrigger > 0.35f;
             }
+            return false;
+        }
+
+        private static bool WasMouseLeftPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Mouse.current != null &&
+                UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame)
+            {
+                return true;
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetMouseButtonDown(0)) return true;
+#endif
             return false;
         }
 

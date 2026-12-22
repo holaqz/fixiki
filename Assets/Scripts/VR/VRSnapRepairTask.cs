@@ -23,6 +23,7 @@ namespace MicroRepair.VR
         [SerializeField] private bool hideTargetPartUntilMacroSync = false;
 
         public bool IsCompleted { get; private set; }
+        public bool CanBeSabotaged => IsCompleted && !_externalWinchMode && !hideTargetPartUntilMacroSync && linkedMacroSlot == null && targetPart != null && snapZone != null && gameObject.activeInHierarchy;
         public string TaskTitle => taskTitle;
         public SnapZone SnapZone => snapZone;
         public Grabbable TargetPart => targetPart;
@@ -31,6 +32,7 @@ namespace MicroRepair.VR
         private PCRepairGameManager _mgr;
         private bool _externalWinchMode;
         private bool _wasReadyToSnap;
+        private float _sabotageResnapBlockUntil = -10f;
         private Renderer _ghostRenderer;
         private Color _baseGhostEmission;
         private bool _hasGhostEmission;
@@ -85,6 +87,16 @@ namespace MicroRepair.VR
         {
             if (IsCompleted) return;
             if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+
+            if (snapZone != null && !_externalWinchMode && !hideTargetPartUntilMacroSync)
+            {
+                bool blockActive = Time.unscaledTime < _sabotageResnapBlockUntil;
+                bool shouldEnable = !blockActive && CanAcceptPart;
+                if (snapZone.enabled != shouldEnable)
+                {
+                    snapZone.enabled = shouldEnable;
+                }
+            }
 
             if (!IsPowerSafe && _mgr != null)
             {
@@ -224,6 +236,56 @@ namespace MicroRepair.VR
             SetActivatedObjects(true);
         }
 
+        public bool SabotageUnplug(out Grabbable ejectedPart)
+        {
+            ejectedPart = null;
+            if (!CanBeSabotaged) return false;
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+
+            ejectedPart = targetPart;
+            IsCompleted = false;
+            _wasReadyToSnap = false;
+            _sabotageResnapBlockUntil = Time.unscaledTime + 2.5f;
+
+            if (snapZone != null)
+            {
+                snapZone.CanRemoveItem = true;
+                snapZone.ReleaseAll();
+                snapZone.enabled = false;
+            }
+
+            SetActivatedObjects(false);
+
+            ejectedPart.transform.SetParent(null, true);
+            ejectedPart.UpdateOriginalParent(null);
+            if (snapZone != null)
+            {
+                ejectedPart.transform.position = snapZone.transform.position + snapZone.transform.forward * 0.35f + Vector3.up * 0.08f;
+            }
+            ejectedPart.gameObject.SetActive(true);
+            ejectedPart.enabled = true;
+            ejectedPart.CanBeSnappedToSnapZone = true;
+            ejectedPart.ForceDisableKinematicOnDrop = true;
+
+            var rb = ejectedPart.GetComponent<Rigidbody>();
+            if (rb != null)
+            {
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                rb.constraints = RigidbodyConstraints.None;
+                rb.isKinematic = false;
+                rb.useGravity = true;
+            }
+
+            if (ghostHologram != null) ghostHologram.SetActive(true);
+            RefreshPowerAndGhostState();
+            _mgr?.NotifyRepairProgress($"Саботажник выдернул разъём: {taskTitle}!", true);
+            return true;
+        }
+
         public bool ForceSnapForTest()
         {
             if (IsCompleted) return true;
@@ -273,7 +335,7 @@ namespace MicroRepair.VR
 
             if (snapZone != null)
             {
-                snapZone.enabled = !IsCompleted && canAccept;
+                snapZone.enabled = !IsCompleted && canAccept && Time.unscaledTime >= _sabotageResnapBlockUntil;
             }
 
             if (ghostHologram != null)
@@ -290,6 +352,11 @@ namespace MicroRepair.VR
         private void HandleSnapped(Grabbable snapped)
         {
             if (IsCompleted) return;
+            if (Time.unscaledTime < _sabotageResnapBlockUntil)
+            {
+                if (snapZone != null) snapZone.ReleaseAll();
+                return;
+            }
             if (_mgr == null) _mgr = PCRepairGameManager.Instance;
 
             if (!IsPowerSafe && _mgr != null)

@@ -26,6 +26,20 @@ namespace MicroRepair.VR
         private float _lastWarningTime = -10f;
 
         public bool IsRamTeleported { get; private set; }
+        public Vector3 MouthPosition => urnMouthPoint != null ? urnMouthPoint.position : transform.position + Vector3.up * 0.08f;
+
+        public void PlayExternalPortalBurst()
+        {
+            if (portalParticles != null)
+            {
+                portalParticles.Play();
+            }
+            if (ProceduralAudio.HasInstance)
+            {
+                ProceduralAudio.Instance.PlayClick();
+            }
+            VRHaptics.PulseBoth(0.65f, 0.55f, 0.14f);
+        }
 
         private void Start()
         {

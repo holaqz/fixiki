@@ -25,10 +25,11 @@ namespace MicroRepair.VR
         private int _lastCapSolderPct = -1;
         private int _lastWinchPct = -1;
         private int _lastCoinsCollected = -1;
-        private int _lastPomogatorUnlocked = -1;
         private int _lastCableBands = -1;
         private int _lastCleanupRemaining = -1;
         private bool _lastCriticalDone;
+        private bool _lastSupplyDelivered;
+        private bool _lastPsuCircuitSolved;
 
         private void Start()
         {
@@ -69,9 +70,6 @@ namespace MicroRepair.VR
             int coinsNow = _coinManager != null ? _coinManager.CollectedCount : 0;
             if (coinsNow != _lastCoinsCollected) dirty = true;
 
-            int unlockedNow = _pomogator != null ? _pomogator.UnlockedCount : 0;
-            if (unlockedNow != _lastPomogatorUnlocked) dirty = true;
-
             int cableBandsNow = _mgr.FrayedCableTask != null ? _mgr.FrayedCableTask.WrappedBands : -1;
             if (cableBandsNow != _lastCableBands) dirty = true;
 
@@ -79,6 +77,8 @@ namespace MicroRepair.VR
             if (cleanupNow != _lastCleanupRemaining) dirty = true;
 
             if (_mgr.CriticalRepairsComplete != _lastCriticalDone) dirty = true;
+            if (_mgr.IsSupplyDelivered != _lastSupplyDelivered) dirty = true;
+            if (_mgr.IsPsuCircuitStabilized != _lastPsuCircuitSolved) dirty = true;
 
             if (dirty)
             {
@@ -126,6 +126,12 @@ namespace MicroRepair.VR
 
             if (checklistText != null)
             {
+                string stepSupply = _mgr.SupplyDropManager != null
+                    ? (_mgr.IsSupplyDelivered
+                        ? "<color=#4cd137>[✓] 1. Доставить контейнер ЗИП в ПК</color>"
+                        : "[ ] 1. Доставить контейнер ЗИП в ПК")
+                    : string.Empty;
+
                 bool dustDone = _mgr.IsCobwebCleared && _mgr.IsRamLatchCleaned && _mgr.IsUpperHeatsinkCleaned;
                 string stepDust = dustDone
                     ? "<color=#4cd137>[✓] 1. Очистить ПК от пыли</color>"
@@ -144,6 +150,10 @@ namespace MicroRepair.VR
                 string stepRam = _mgr.IsRamSeated
                     ? "<color=#4cd137>[✓] 4. Установить ОЗУ</color>"
                     : "[ ] 4. Установить ОЗУ";
+
+                string stepPsuCircuit = _mgr.IsPsuCircuitStabilized
+                    ? "<color=#4cd137>[✓] 5. Восстановить цепь БП</color>"
+                    : "[ ] 5. Восстановить цепь БП";
 
                 string stepPsu = _mgr.IsPsuFuseRepaired
                     ? "<color=#4cd137>[✓] 5. Заменить предохранитель в БП</color>"
@@ -164,8 +174,6 @@ namespace MicroRepair.VR
                 ResolveExtraRefs();
                 int coinsNow = _coinManager != null ? _coinManager.CollectedCount : 0;
                 int coinsTotal = _coinManager != null ? _coinManager.TotalCount : 0;
-                int unlockedNow = _pomogator != null ? _pomogator.UnlockedCount : 0;
-                int slotTotal = _pomogator != null ? _pomogator.SlotCount : 0;
 
                 string footer;
                 if (_mgr.IsSystemRunning)
@@ -175,10 +183,14 @@ namespace MicroRepair.VR
                 }
                 else
                 {
-                    footer = $"<color=#9ecae1>Транзисторы: {coinsNow}/{coinsTotal}  |  Помогатор: {unlockedNow}/{slotTotal}</color>";
+                    footer = $"<color=#9ecae1>Транзисторы: {coinsNow}/{coinsTotal}</color>";
                 }
 
-                var lines = new List<string>(10);
+                var lines = new List<string>(12);
+                if (!string.IsNullOrEmpty(stepSupply))
+                {
+                    lines.Add(stepSupply);
+                }
                 lines.Add(stepDust);
                 lines.Add(stepCap);
                 lines.Add(stepGpu);
@@ -187,6 +199,7 @@ namespace MicroRepair.VR
                     lines.Add(stepUpper);
                 }
                 lines.Add(stepRam);
+                lines.Add(stepPsuCircuit);
                 lines.Add(stepPsu);
                 lines.Add(stepCable);
                 if (!string.IsNullOrEmpty(stepCleanup))
@@ -215,10 +228,11 @@ namespace MicroRepair.VR
                     _lastWinchPct = Mathf.RoundToInt(_mgr.SealedOrderManager.RamWinch.Progress * 100f);
                 }
                 _lastCoinsCollected = coinsNow;
-                _lastPomogatorUnlocked = unlockedNow;
                 _lastCableBands = _mgr.FrayedCableTask != null ? _mgr.FrayedCableTask.WrappedBands : -1;
                 _lastCleanupRemaining = _mgr.CleanupManager != null ? _mgr.CleanupManager.RemainingCount : -1;
                 _lastCriticalDone = _mgr.CriticalRepairsComplete;
+                _lastSupplyDelivered = _mgr.IsSupplyDelivered;
+                _lastPsuCircuitSolved = _mgr.IsPsuCircuitStabilized;
             }
 
             if (statusBannerText != null)

@@ -9,7 +9,8 @@ namespace MicroRepair.VR
         OldCapacitor = 0,
         BlownFuse = 1,
         BeaconFlag = 2,
-        CollapsedWinch = 3
+        CollapsedWinch = 3,
+        SaboteurBot = 4
     }
 
     public class VRDisposableItemTag : MonoBehaviour
@@ -244,6 +245,11 @@ namespace MicroRepair.VR
                         }
                         return true;
                     }
+                case DisposableCategory.SaboteurBot:
+                    {
+                        VRSaboteurBot bot = go.GetComponent<VRSaboteurBot>();
+                        return bot != null && bot.IsStunned && !bot.IsDisposed;
+                    }
                 default:
                     return false;
             }
@@ -339,6 +345,12 @@ namespace MicroRepair.VR
 
                 GameObject go = tag.gameObject;
                 if (!go.activeInHierarchy || tag.isDisposed || _disposedObjects.Contains(go))
+                {
+                    continue;
+                }
+
+                // Saboteur bots are optional disposal targets and never block the repair cleanup checklist
+                if (tag.category == DisposableCategory.SaboteurBot)
                 {
                     continue;
                 }

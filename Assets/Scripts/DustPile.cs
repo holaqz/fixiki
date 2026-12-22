@@ -27,6 +27,18 @@ namespace MicroRepair
             _isInitialized = true;
         }
 
+        public void RestoreDust()
+        {
+            if (!_isInitialized)
+            {
+                _initialScale = transform.localScale;
+                _isInitialized = true;
+            }
+            _currentAmount = maxAmount;
+            transform.localScale = _initialScale;
+            gameObject.SetActive(true);
+        }
+
         public void Clean(float amount)
         {
             if (IsCleaned) return;

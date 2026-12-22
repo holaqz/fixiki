@@ -44,12 +44,14 @@ namespace MicroRepair.VR
         [SerializeField] private Color flashErrorColor = new Color(0.98f, 0.24f, 0.18f);
 
         [Header("Follow & Summon Tuning")]
-        [SerializeField] private Vector3 idleShoulderOffset = new Vector3(-0.68f, 0.10f, 0.50f);
-        [SerializeField] private Vector3 openMenuOffset = new Vector3(-0.18f, 0.02f, 0.68f);
-        [SerializeField] private float followSpeed = 6.5f;
+        [SerializeField] private Vector3 idleShoulderOffset = new Vector3(-0.42f, 0.10f, -0.68f);
+        [SerializeField] private Vector3 diagnosticPresentOffset = new Vector3(-0.22f, 0.04f, 0.56f);
+        [SerializeField] private Vector3 openMenuOffset = new Vector3(-0.04f, -0.02f, 0.52f);
+        [SerializeField] private float followSpeed = 5.5f;
+        [SerializeField] private float presentFollowSpeed = 11.0f;
         [SerializeField] private float arcDuration = 0.35f;
         [SerializeField] private float hoverDuration = 3.5f;
-        [SerializeField] private float stowRadius = 0.42f;
+        [SerializeField] private float stowRadius = 0.48f;
         [SerializeField] private float pcInteractDistance = 2.6f;
         [SerializeField] private float menuOpenGraceSeconds = 0.35f;
         [SerializeField] private float hoveredScaleMultiplier = 1.24f;
@@ -72,8 +74,12 @@ namespace MicroRepair.VR
         private Color _baseAntennaColor = new Color(0.25f, 0.92f, 1.0f);
         private Camera _cachedCam;
         private readonly RaycastHit[] _pcRayHits = new RaycastHit[16];
+        private readonly RaycastHit[] _wallRayHits = new RaycastHit[12];
+        private float _presentFrontUntilTime = -10f;
+        private bool _screenFaceConfigured;
 
         public bool IsMenuOpen => _isMenuOpen;
+        public bool IsPresentingDiagnostic => Time.unscaledTime < _presentFrontUntilTime;
         public int SlotCount => toolSlots != null ? toolSlots.Length : 0;
         public int HoveredSlot => _activeHoveredSlot;
         public int UnlockedCount
@@ -93,11 +99,14 @@ namespace MicroRepair.VR
         private void Awake()
         {
             InitializeSlots();
+            ApplyVrErgonomics();
+            ConfigureScreenFaceFit();
         }
 
         private void Start()
         {
             if (radialMenuRoot != null) radialMenuRoot.SetActive(false);
+            StowAllToolsSilentlyOnStart();
             RefreshAllSlotVisuals();
             SetScreenState("^_^", _baseAntennaColor);
         }
@@ -127,6 +136,7 @@ namespace MicroRepair.VR
             }
             _currentlyLaunchedTool = null;
             _currentlyLaunchedRb = null;
+            _presentFrontUntilTime = -10f;
         }
 
         public void Configure(
@@ -147,6 +157,8 @@ namespace MicroRepair.VR
             toolSlots = slots;
 
             InitializeSlots();
+            _screenFaceConfigured = false;
+            ConfigureScreenFaceFit();
             RefreshAllSlotVisuals();
             SetScreenState("^_^", _baseAntennaColor);
         }
@@ -283,8 +295,14 @@ namespace MicroRepair.VR
             return SummonTool(index);
         }
 
+        public void NotifyProbeCharging()
+        {
+            _presentFrontUntilTime = Mathf.Max(_presentFrontUntilTime, Time.unscaledTime + 0.45f);
+        }
+
         public void ShowDiagnosticReading(string face, Color col, float duration, Vector3 fxWorldPos)
         {
+            _presentFrontUntilTime = Mathf.Max(_presentFrontUntilTime, Time.unscaledTime + Mathf.Max(duration, 2.8f));
             FlashScreen(face, col, duration);
             EmitFx(fxWorldPos, col);
         }
@@ -333,8 +351,8 @@ namespace MicroRepair.VR
             _usedByPlayer = keptUsed.ToArray();
             ClearAllHover();
 
-            // Re-index buttons and arrange neatly in a circle (preserve scene radius)
-            float radius = 0.36f;
+            // Re-index buttons and arrange neatly in a compact VR-friendly circle
+            float radius = 0.27f;
             for (int i = 0; i < toolSlots.Length; i++)
             {
                 Transform btnRoot = GetSlotButtonRoot(i);
@@ -383,6 +401,71 @@ namespace MicroRepair.VR
             return true;
         }
 
+        public bool IsManagedTool(Grabbable g)
+        {
+            if (g == null || toolSlots == null) return false;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                if (toolSlots[i] != null && toolSlots[i].grabbable == g) return true;
+            }
+            return false;
+        }
+
+        public void UnlockAllToolsAtStart()
+        {
+            if (toolSlots == null) return;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                if (toolSlots[i] == null) continue;
+                toolSlots[i].unlockedAtStart = true;
+                toolSlots[i].isUnlocked = true;
+            }
+            RefreshAllSlotVisuals();
+        }
+
+        private void StowAllToolsSilentlyOnStart()
+        {
+            if (toolSlots == null) return;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                var slot = toolSlots[i];
+                if (slot == null || slot.grabbable == null) continue;
+                Grabbable g = slot.grabbable;
+                var fl = g.GetComponent<VRFlashlightTool>();
+                if (fl != null) fl.ForceDetachFromShoulder();
+                if (g.BeingHeld) g.DropItem(false, true);
+                Transform par = g.transform.parent;
+                if (par != null)
+                {
+                    var zone = par.GetComponentInParent<SnapZone>();
+                    if (zone != null) zone.ReleaseAll();
+                }
+                g.transform.SetParent(null, true);
+                g.UpdateOriginalParent(null);
+                g.gameObject.SetActive(false);
+                if (_wasHeld != null && i < _wasHeld.Length) _wasHeld[i] = false;
+            }
+        }
+
+        public void ApplyVrErgonomics()
+        {
+            idleShoulderOffset = new Vector3(-0.42f, 0.10f, -0.68f);
+            diagnosticPresentOffset = new Vector3(-0.22f, 0.04f, 0.56f);
+            openMenuOffset = new Vector3(-0.04f, -0.02f, 0.52f);
+            stowRadius = 0.48f;
+            if (toolSlots == null || toolSlots.Length == 0) return;
+
+            float radius = 0.27f;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                Transform btnRoot = GetSlotButtonRoot(i);
+                if (btnRoot == null) continue;
+                float angleDeg = 90f - (360f / Mathf.Max(1, toolSlots.Length)) * i;
+                float rad = angleDeg * Mathf.Deg2Rad;
+                btnRoot.localPosition = new Vector3(Mathf.Cos(rad) * radius, Mathf.Sin(rad) * radius, btnRoot.localPosition.z);
+            }
+        }
+
         private void InitializeSlots()
         {
             int len = toolSlots != null ? toolSlots.Length : 0;
@@ -391,7 +474,8 @@ namespace MicroRepair.VR
             for (int i = 0; i < len; i++)
             {
                 if (toolSlots[i] == null) continue;
-                toolSlots[i].isUnlocked = toolSlots[i].unlockedAtStart;
+                toolSlots[i].unlockedAtStart = true;
+                toolSlots[i].isUnlocked = true;
             }
         }
 
@@ -522,6 +606,7 @@ namespace MicroRepair.VR
             ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.45f, 0.4f, 0.08f);
             FlashScreen("GO!", flashSuccessColor, 0.8f);
+            _presentFrontUntilTime = Mathf.Max(_presentFrontUntilTime, Time.unscaledTime + 0.9f);
 
             if (_activeLaunchRoutine != null)
             {
@@ -650,11 +735,61 @@ namespace MicroRepair.VR
             Camera cam = GetMainCamera();
             if (cam == null) return;
 
-            Vector3 offset = _isMenuOpen ? openMenuOffset : idleShoulderOffset;
-            Vector3 desiredPos = cam.transform.position
-                               + cam.transform.right * offset.x
-                               + cam.transform.up * offset.y
-                               + cam.transform.forward * offset.z;
+            bool inFront = _isMenuOpen || IsPresentingDiagnostic;
+            Vector3 desiredPos;
+            float speed;
+
+            if (inFront)
+            {
+                Vector3 offset = _isMenuOpen ? openMenuOffset : diagnosticPresentOffset;
+                desiredPos = cam.transform.position
+                           + cam.transform.right * offset.x
+                           + cam.transform.up * offset.y
+                           + cam.transform.forward * offset.z;
+
+                // Keep drone in front of nearby walls/panels while presenting readings or menu
+                Vector3 toDesired = desiredPos - cam.transform.position;
+                float wantDist = toDesired.magnitude;
+                if (wantDist > 0.05f)
+                {
+                    Vector3 dir = toDesired / wantDist;
+                    int hitCount = Physics.RaycastNonAlloc(cam.transform.position, dir, _wallRayHits, wantDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                    float closestWall = wantDist;
+                    Transform rigRoot = cam.transform.root;
+                    for (int i = 0; i < hitCount; i++)
+                    {
+                        var h = _wallRayHits[i];
+                        if (h.collider == null) continue;
+                        Transform ht = h.transform;
+                        if (ht == transform || ht.IsChildOf(transform)) continue;
+                        if (rigRoot != null && (ht == rigRoot || ht.IsChildOf(rigRoot))) continue;
+                        if (ht.GetComponentInParent<Grabbable>() != null) continue;
+                        if (h.distance < closestWall) closestWall = h.distance;
+                    }
+                    if (closestWall < wantDist)
+                    {
+                        desiredPos = cam.transform.position + dir * Mathf.Clamp(closestWall - 0.14f, 0.30f, wantDist);
+                    }
+                }
+
+                speed = presentFollowSpeed;
+            }
+            else
+            {
+                // Trail calmly behind player's back using horizontal yaw so looking down/up never swings drone into face
+                Vector3 flatFwd = cam.transform.forward;
+                flatFwd.y = 0f;
+                if (flatFwd.sqrMagnitude < 0.001f) flatFwd = Vector3.forward;
+                flatFwd.Normalize();
+                Vector3 flatRight = Vector3.Cross(Vector3.up, flatFwd).normalized;
+
+                desiredPos = cam.transform.position
+                           + flatRight * idleShoulderOffset.x
+                           + Vector3.up * idleShoulderOffset.y
+                           + flatFwd * idleShoulderOffset.z;
+                speed = followSpeed;
+            }
+
             desiredPos.y += Mathf.Sin(Time.time * 2.4f) * 0.03f;
 
             if (Vector3.Distance(transform.position, desiredPos) > 8.0f)
@@ -663,7 +798,7 @@ namespace MicroRepair.VR
             }
             else
             {
-                transform.position = Vector3.Lerp(transform.position, desiredPos, Time.deltaTime * followSpeed);
+                transform.position = Vector3.Lerp(transform.position, desiredPos, Time.deltaTime * speed);
             }
 
             // Point local +Z AWAY from camera so child WorldSpace Canvases (facing +Z) are readable & unmirrored!
@@ -893,11 +1028,39 @@ namespace MicroRepair.VR
             _screenFlashRoutine = null;
         }
 
+        private void ConfigureScreenFaceFit()
+        {
+            if (screenFaceText == null) return;
+            _screenFaceConfigured = true;
+
+            RectTransform rt = screenFaceText.rectTransform;
+            if (rt != null)
+            {
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+                // Screen_Visor is 0.170m x 0.110m; at Screen_Canvas scale 0.0009, 172x102 = 0.155m x 0.092m (clean inner margin).
+                rt.sizeDelta = new Vector2(172f, 102f);
+            }
+
+            screenFaceText.alignment = TextAnchor.MiddleCenter;
+            screenFaceText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            screenFaceText.verticalOverflow = VerticalWrapMode.Truncate;
+            screenFaceText.resizeTextForBestFit = true;
+            screenFaceText.resizeTextMinSize = 14;
+            screenFaceText.resizeTextMaxSize = 52;
+        }
+
         private void SetScreenState(string face, Color col)
         {
             if (screenFaceText != null)
             {
-                screenFaceText.text = face;
+                if (!_screenFaceConfigured) ConfigureScreenFaceFit();
+                string formatted = (!string.IsNullOrEmpty(face) && face.IndexOf('\n') < 0)
+                    ? face.Replace(' ', '\u00A0')
+                    : face;
+                screenFaceText.text = formatted;
                 screenFaceText.color = col;
             }
             if (antennaTipRenderer != null)

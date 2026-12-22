@@ -24,6 +24,7 @@ namespace MicroRepair.VR
 
         private readonly List<TrackedItem> _tracked = new List<TrackedItem>();
         private float _nextCheckTime;
+        private VRPomogator _pomogator;
 
         public int TrackedCount => _tracked.Count;
 
@@ -121,6 +122,18 @@ namespace MicroRepair.VR
 
                 var psuPart = g.GetComponent<VRPsuComponentPart>();
                 if (psuPart != null && psuPart.SeatedSlot != null) continue;
+
+                if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>(FindObjectsInactive.Include);
+                if (_pomogator != null && _pomogator.IsManagedTool(g))
+                {
+                    var fl = g.GetComponent<VRFlashlightTool>();
+                    if (fl != null) fl.ForceDetachFromShoulder();
+                    if (g.BeingHeld) g.DropItem(false, true);
+                    g.gameObject.SetActive(false);
+                    PCRepairGameManager.Instance?.NotifyRepairProgress("Инструмент возвращён в Помогатор");
+                    recovered++;
+                    continue;
+                }
 
                 if (psuPart != null)
                 {

@@ -226,6 +226,8 @@ namespace MicroRepair.VR
         private bool _isPulsing;
         private Quaternion _chestClosedRot = Quaternion.identity;
         private Quaternion _chestOpenRot = Quaternion.identity;
+        [SerializeField] private VRScrewPanel targetElectroLockedPanel;
+        private bool _trayPartsDelivered = true;
         private Coroutine _pulseRoutine;
         private Coroutine _chestRoutine;
         private MaterialPropertyBlock _mpb;
@@ -252,9 +254,17 @@ namespace MicroRepair.VR
             AttachButtonTriggers();
             CacheTrayHomes();
             LockRewards(true);
-            int startSeed = (Application.isPlaying && randomizeSeedOnStart)
-                ? Random.Range(0, Seeds.Length)
-                : Mathf.Clamp(initialSeedIndex, 0, Seeds.Length - 1);
+            int startSeed;
+            if (Application.isPlaying && VRGameSession.HasInstance && VRGameSession.Instance.HasExplicitOrderSelection && VRGameSession.Instance.ForcedPsuSeed >= 0)
+            {
+                startSeed = Mathf.Clamp(VRGameSession.Instance.ForcedPsuSeed, 0, Seeds.Length - 1);
+            }
+            else
+            {
+                startSeed = (Application.isPlaying && randomizeSeedOnStart)
+                    ? Random.Range(0, Seeds.Length)
+                    : Mathf.Clamp(initialSeedIndex, 0, Seeds.Length - 1);
+            }
             ApplySeed(startSeed, shuffleTray: Application.isPlaying && randomizeSeedOnStart);
         }
 
@@ -384,6 +394,46 @@ namespace MicroRepair.VR
             UpdateChestLed();
         }
 
+        public void ConfigureElectroLock(VRScrewPanel panel, Renderer ledRend)
+        {
+            targetElectroLockedPanel = panel;
+            lockLedRenderer = ledRend;
+            if (targetElectroLockedPanel != null)
+            {
+                targetElectroLockedPanel.SetElectromagneticLock(!IsSolved, playFeedback: false);
+            }
+            UpdateChestLed();
+        }
+
+        public void SetTrayPartsDelivered(bool delivered)
+        {
+            _trayPartsDelivered = delivered;
+            SetPartGroupDelivered(resistorParts, delivered);
+            SetPartGroupDelivered(capacitorParts, delivered);
+        }
+
+        private void SetPartGroupDelivered(VRPsuComponentPart[] parts, bool delivered)
+        {
+            if (parts == null) return;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                VRPsuComponentPart p = parts[i];
+                if (p == null) continue;
+                if (!delivered)
+                {
+                    if (p.Grabbable != null && p.Grabbable.BeingHeld) p.Grabbable.DropItem(false, true);
+                    if (p.SeatedSlot != null) p.SeatedSlot.EjectPart(false);
+                    p.gameObject.SetActive(false);
+                }
+                else
+                {
+                    p.gameObject.SetActive(true);
+                    p.ReturnToTray();
+                    p.ApplyNominalBodyColor();
+                }
+            }
+        }
+
         public void ApplySeed(int seedIndex, bool shuffleTray = true)
         {
             _activeSeedIndex = Mathf.Clamp(seedIndex, 0, Seeds.Length - 1);
@@ -402,6 +452,17 @@ namespace MicroRepair.VR
 
             ApplyPartGroupSeed(resistorParts, seed.ResistorRatings, seed.ResistorBurnt, _resTrayPos, _resTrayRot, _resTrayParent, shuffleTray);
             ApplyPartGroupSeed(capacitorParts, seed.CapacitorRatings, seed.CapacitorBurnt, _capTrayPos, _capTrayRot, _capTrayParent, shuffleTray);
+
+            if (!_trayPartsDelivered)
+            {
+                SetPartGroupDelivered(resistorParts, false);
+                SetPartGroupDelivered(capacitorParts, false);
+            }
+
+            if (targetElectroLockedPanel != null)
+            {
+                targetElectroLockedPanel.SetElectromagneticLock(true, playFeedback: false);
+            }
 
             LockRewards(true);
             UpdateChestLed();
@@ -442,6 +503,10 @@ namespace MicroRepair.VR
 
         public bool ForceSolveForTest()
         {
+            if (!_trayPartsDelivered)
+            {
+                SetTrayPartsDelivered(true);
+            }
             SeedDef seed = Seeds[_activeSeedIndex];
             bool found = FindSolutionIndices(
                 seed, out int solS1, out int solC1, out int solRM,
@@ -834,13 +899,17 @@ namespace MicroRepair.VR
             IsSolved = true;
 
             if (chestBlockerCollider != null) chestBlockerCollider.enabled = false;
+            if (targetElectroLockedPanel != null)
+            {
+                targetElectroLockedPanel.SetElectromagneticLock(false, playFeedback: true);
+            }
             LockRewards(false);
             UpdateChestLed();
 
             ProceduralAudio.Instance.PlaySuccess();
             VRHaptics.PulseBoth(0.85f, 0.7f, 0.18f);
 
-            const string msg = "Стабилизатор БП настроен — сундук открыт! ✓";
+            const string msg = "Цепь БП восстановлена — электрозамок щитка снят! ✓";
             if (statusText != null) statusText.text = msg;
             PCRepairGameManager.Instance?.NotifyRepairProgress(msg);
 

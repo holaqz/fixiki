@@ -32,7 +32,7 @@ namespace MicroRepair.VR
         [SerializeField] private BNG.Button smallScaleButton;
         [SerializeField] private bool startInBigMode = true;
         [SerializeField] private bool enableKeyboardTab = true;
-        [SerializeField] private bool enableControllerToggle = true;
+        [SerializeField] private bool enableControllerToggle = false;
 
         private PlayerScaleMode _currentMode = PlayerScaleMode.BigHuman;
         private bool _isTransitioning;
@@ -42,6 +42,7 @@ namespace MicroRepair.VR
         private Vector3 _savedSmallPos;
         private float _savedSmallYaw;
         private VRGrappleHook _grappleHook;
+        private VRInGameMenuController _inGameMenu;
 
         public PlayerScaleMode CurrentMode => _currentMode;
         public bool IsBigMode => _currentMode == PlayerScaleMode.BigHuman;
@@ -64,7 +65,9 @@ namespace MicroRepair.VR
             ResolvePlayerRefs();
             BindButtonListeners();
 
-            PlayerScaleMode initial = startInBigMode ? PlayerScaleMode.BigHuman : PlayerScaleMode.SmallFixik;
+            PlayerScaleMode initial = (VRGameSession.HasInstance && VRGameSession.Instance.StartInsidePc)
+                ? PlayerScaleMode.SmallFixik
+                : (startInBigMode ? PlayerScaleMode.BigHuman : PlayerScaleMode.SmallFixik);
             ApplyTeleportImmediate(initial, isStartup: true);
         }
 
@@ -82,6 +85,11 @@ namespace MicroRepair.VR
         private void Update()
         {
             if (_isTransitioning || Time.unscaledTime - _lastSwitchTime < switchCooldown)
+            {
+                return;
+            }
+
+            if (_inGameMenu != null && _inGameMenu.IsPauseOpen)
             {
                 return;
             }
@@ -320,6 +328,11 @@ namespace MicroRepair.VR
             if (_grappleHook == null)
             {
                 _grappleHook = FindFirstObjectByType<VRGrappleHook>();
+            }
+
+            if (_inGameMenu == null)
+            {
+                _inGameMenu = FindFirstObjectByType<VRInGameMenuController>();
             }
         }
 

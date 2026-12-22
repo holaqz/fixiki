@@ -45,6 +45,8 @@ namespace MicroRepair.VR
         private Material _scrapFlagMat;
         private Material _scrapPoleMat;
         private Material _scrapWinchMat;
+        private Material _scrapBotBodyMat;
+        private Material _scrapBotVisorMat;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -72,6 +74,8 @@ namespace MicroRepair.VR
             DestroyMat(ref _scrapFlagMat);
             DestroyMat(ref _scrapPoleMat);
             DestroyMat(ref _scrapWinchMat);
+            DestroyMat(ref _scrapBotBodyMat);
+            DestroyMat(ref _scrapBotVisorMat);
         }
 
         private void Update()
@@ -132,7 +136,11 @@ namespace MicroRepair.VR
                         {
                             return;
                         }
-                        TryRejectObject(tag.gameObject, portalPos);
+                        // Do not buzz-spam at live roaming saboteur bots passing near the portal
+                        if (tag.category != DisposableCategory.SaboteurBot)
+                        {
+                            TryRejectObject(tag.gameObject, portalPos);
+                        }
                         continue;
                     }
 
@@ -209,6 +217,10 @@ namespace MicroRepair.VR
 
             // Mark disposed & notify cleanup manager
             tag.isDisposed = true;
+            if (tag.category == DisposableCategory.SaboteurBot)
+            {
+                targetGo.GetComponent<VRSaboteurBot>()?.OnDisposedByPortal();
+            }
             if (_cleanupManager != null)
             {
                 _cleanupManager.MarkDisposed(targetGo);
@@ -332,6 +344,17 @@ namespace MicroRepair.VR
                         box.transform.localScale = new Vector3(0.052f, 0.034f, 0.044f);
                         break;
                     }
+                case DisposableCategory.SaboteurBot:
+                    {
+                        GameObject hull = CreateDecorativePrimitive(PrimitiveType.Cube, root.transform, _scrapBotBodyMat);
+                        hull.transform.localPosition = new Vector3(0f, 0.016f, 0f);
+                        hull.transform.localScale = new Vector3(0.046f, 0.026f, 0.052f);
+
+                        GameObject visor = CreateDecorativePrimitive(PrimitiveType.Cube, root.transform, _scrapBotVisorMat);
+                        visor.transform.localPosition = new Vector3(0f, 0.020f, 0.027f);
+                        visor.transform.localScale = new Vector3(0.032f, 0.008f, 0.004f);
+                        break;
+                    }
             }
 
             _spawnedScraps.Add(root);
@@ -372,6 +395,10 @@ namespace MicroRepair.VR
                 _scrapPoleMat = CreateMat(shader, new Color(0.55f, 0.58f, 0.62f), Color.black);
             if (_scrapWinchMat == null)
                 _scrapWinchMat = CreateMat(shader, new Color(0.44f, 0.48f, 0.54f), Color.black);
+            if (_scrapBotBodyMat == null)
+                _scrapBotBodyMat = CreateMat(shader, new Color(0.16f, 0.18f, 0.22f), Color.black);
+            if (_scrapBotVisorMat == null)
+                _scrapBotVisorMat = CreateMat(shader, new Color(0.95f, 0.22f, 0.18f), new Color(0.55f, 0.08f, 0.06f));
         }
 
         private static Material CreateMat(Shader shader, Color baseColor, Color emission)

@@ -17,6 +17,7 @@ namespace MicroRepair.VR
         private bool _isCleared;
 
         public bool IsCleared => _isCleared;
+        public DustPile[] CobwebPiles => cobwebPiles;
         public int RemainingCount
         {
             get

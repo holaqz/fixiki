@@ -70,9 +70,28 @@ namespace MicroRepair.VR
             CacheLightingDefaults();
             BindToggleButton();
 
-            bool initial = randomizeOnStart
-                ? (Random.value < sealedChance)
-                : defaultSealedIfNotRandom;
+            bool initial;
+            if (VRGameSession.HasInstance && VRGameSession.Instance.HasExplicitOrderSelection)
+            {
+                switch (VRGameSession.Instance.SelectedPreset)
+                {
+                    case OrderPreset.StandardOpen:
+                        initial = false;
+                        break;
+                    case OrderPreset.SealedWarranty:
+                        initial = true;
+                        break;
+                    default:
+                        initial = Random.value < sealedChance;
+                        break;
+                }
+            }
+            else
+            {
+                initial = randomizeOnStart
+                    ? (Random.value < sealedChance)
+                    : defaultSealedIfNotRandom;
+            }
 
             ApplySealedOrderInternal(initial, announce: false);
         }
@@ -217,13 +236,20 @@ namespace MicroRepair.VR
             if (macroWarrantyLid != null) macroWarrantyLid.SetActive(sealedOrder);
             if (giantWarrantyLid != null) giantWarrantyLid.SetActive(sealedOrder);
             if (macroTeleportUrn != null) macroTeleportUrn.gameObject.SetActive(sealedOrder);
-            if (beaconFlag != null)
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr != null && mgr.SupplyDropManager != null)
             {
-                if (!sealedOrder) SafeDeactivateGrabbable(beaconFlag.GetComponent<Grabbable>());
-                else beaconFlag.gameObject.SetActive(true);
+                mgr.SupplyDropManager.SyncSealedOrderState(sealedOrder);
             }
-            if (ramWinch != null) ramWinch.gameObject.SetActive(sealedOrder);
-            if (flashlight != null) flashlight.gameObject.SetActive(true);
+            else
+            {
+                if (beaconFlag != null)
+                {
+                    if (!sealedOrder) SafeDeactivateGrabbable(beaconFlag.GetComponent<Grabbable>());
+                    else beaconFlag.gameObject.SetActive(true);
+                }
+                if (ramWinch != null) ramWinch.gameObject.SetActive(sealedOrder);
+            }
 
             if (macroRamSlot != null)
             {
@@ -244,7 +270,6 @@ namespace MicroRepair.VR
                 macroRamSlot.MacroRamStick.gameObject.SetActive(true);
             }
 
-            var mgr = PCRepairGameManager.Instance;
             PlayerScaleMode mode = mgr != null ? mgr.CurrentScaleMode : PlayerScaleMode.BigHuman;
             ApplyLightingForScale(mode);
             RefreshButtonLabel();
