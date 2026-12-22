@@ -67,34 +67,7 @@ namespace MicroRepair.VR
         public int MaxRB;
     }
 
-    /// <summary>
-    /// Trigger listener attached to physical test button caps so VR hands can press them.
-    /// </summary>
-    public class VRPsuTestButtonTrigger : MonoBehaviour
-    {
-        private VRPsuStabilizerPuzzle _owner;
-        private float _lastPressTime = -10f;
-
-        public void Init(VRPsuStabilizerPuzzle owner)
-        {
-            _owner = owner;
-        }
-
-        private void OnTriggerEnter(Collider other)
-        {
-            if (!UnityEngine.XR.XRSettings.isDeviceActive) return;
-            if (_owner == null || Time.unscaledTime - _lastPressTime < 1.5f) return;
-            if (other == null) return;
-
-            if (other.GetComponentInParent<Grabber>() != null ||
-                other.name.IndexOf("Hand", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                other.name.IndexOf("Finger", System.StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                _lastPressTime = Time.unscaledTime;
-                _owner.TriggerTestPulse();
-            }
-        }
-    }
+    // VRPsuTestButtonTrigger now lives in its own VRPsuTestButtonTrigger.cs so Unity serializes it cleanly.
 
     /// <summary>
     /// Multi-plane PSU Stabilizer Puzzle ("Двухшинный Стабилизатор").

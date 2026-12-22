@@ -54,7 +54,8 @@ namespace MicroRepair.VR
         private void Start()
         {
             _mgr = PCRepairGameManager.Instance;
-            _fingerMultimeter = GetComponent<VRFingerMultimeter>() ?? FindFirstObjectByType<VRFingerMultimeter>();
+            _fingerMultimeter = GetComponent<VRFingerMultimeter>();
+            if (_fingerMultimeter == null) _fingerMultimeter = FindFirstObjectByType<VRFingerMultimeter>();
             _cleanupManager = _mgr != null ? _mgr.CleanupManager : FindFirstObjectByType<VRPostRepairCleanupManager>();
             _capStation = FindFirstObjectByType<VRCapacitorRepairStation>();
             _graph.BuildGraph();
@@ -77,10 +78,12 @@ namespace MicroRepair.VR
 
         public void ForceSpawnCountForTest(int count)
         {
-            if (_graph == null) _graph = GetComponent<VRSaboteurWaypointGraph>() ?? gameObject.AddComponent<VRSaboteurWaypointGraph>();
+            if (_graph == null) _graph = GetComponent<VRSaboteurWaypointGraph>();
+            if (_graph == null) _graph = gameObject.AddComponent<VRSaboteurWaypointGraph>();
             if (!_graph.IsBuilt) _graph.BuildGraph();
             if (_mgr == null) _mgr = PCRepairGameManager.Instance;
-            if (_fingerMultimeter == null) _fingerMultimeter = GetComponent<VRFingerMultimeter>() ?? FindFirstObjectByType<VRFingerMultimeter>();
+            if (_fingerMultimeter == null) _fingerMultimeter = GetComponent<VRFingerMultimeter>();
+            if (_fingerMultimeter == null) _fingerMultimeter = FindFirstObjectByType<VRFingerMultimeter>();
             if (_cleanupManager == null) _cleanupManager = _mgr != null ? _mgr.CleanupManager : FindFirstObjectByType<VRPostRepairCleanupManager>();
 
             ClearExistingBots();

@@ -297,10 +297,21 @@ namespace MicroRepair.VR
             handleRenderer.SetPropertyBlock(_handleMpb);
         }
 
+        private float GetDoorCenterLocalY()
+        {
+            if (handleTransform != null && hingePivot != null && handleTransform.IsChildOf(hingePivot))
+            {
+                float hY = hingePivot.InverseTransformPoint(handleTransform.position).y;
+                if (Mathf.Abs(hY) > 0.30f) return hY;
+            }
+            return 0f;
+        }
+
         private void HandleHandPushes(float dt)
         {
             float touchDepth = panelHalfThickness + 0.16f;
             float grabReach = panelHalfThickness + 0.42f;
+            float centerY = GetDoorCenterLocalY();
 
             for (int i = 0; i < _grabbers.Count; i++)
             {
@@ -317,7 +328,7 @@ namespace MicroRepair.VR
 
                 Vector3 localPos = hingePivot.InverseTransformPoint(worldPos);
                 bool inSpan = localPos.x >= 0.08f && localPos.x <= doorWidth + 0.18f
-                           && Mathf.Abs(localPos.y) <= doorHeight * 0.54f;
+                           && Mathf.Abs(localPos.y - centerY) <= doorHeight * 0.56f;
 
                 if (!inSpan || Mathf.Abs(localPos.z) > grabReach)
                 {
@@ -380,7 +391,8 @@ namespace MicroRepair.VR
             Vector3 localPos = hingePivot.InverseTransformPoint(chestWorld);
             float bodyRadius = panelHalfThickness + 0.42f;
 
-            if (localPos.x < 0.15f || localPos.x > doorWidth || Mathf.Abs(localPos.y) > doorHeight * 0.55f) return;
+            float centerY = GetDoorCenterLocalY();
+            if (localPos.x < 0.15f || localPos.x > doorWidth || Mathf.Abs(localPos.y - centerY) > doorHeight * 0.56f) return;
             if (Mathf.Abs(localPos.z) > bodyRadius) return;
 
             Vector3 localVel = hingePivot.InverseTransformDirection(playerVel);
@@ -396,7 +408,7 @@ namespace MicroRepair.VR
             Camera cam = Camera.main;
             if (cam == null) return;
 
-            Vector3 doorCenter = hingePivot.TransformPoint(new Vector3(doorWidth * 0.5f, 0f, 0f));
+            Vector3 doorCenter = hingePivot.TransformPoint(new Vector3(doorWidth * 0.5f, GetDoorCenterLocalY(), 0f));
             if (Vector3.Distance(cam.transform.position, doorCenter) > pcInteractRadius) return;
 
             Ray ray = new Ray(cam.transform.position, cam.transform.forward);
@@ -419,7 +431,7 @@ namespace MicroRepair.VR
             bool isOpen = Mathf.Abs(_currentAngle) > Mathf.Abs(openMid) * 0.45f;
             float openDir = Mathf.Abs(maxAngle) >= Mathf.Abs(minAngle) ? 1f : -1f;
             _angularVelocity = (isOpen ? -openDir : openDir) * 280f;
-            ProceduralAudio.Instance.PlayClick();
+            if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
         }
 
         private void ClampAndApplyRotation()
@@ -440,7 +452,7 @@ namespace MicroRepair.VR
             bool nearClosed = Mathf.Abs(_currentAngle) < 2.5f;
             if (nearClosed && !_wasNearClosed)
             {
-                ProceduralAudio.Instance.PlayClick();
+                if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
             }
             _wasNearClosed = nearClosed;
         }

@@ -95,6 +95,7 @@ namespace MicroRepair.Editor
             // Stage 3-5: Motherboard PCB PBR, Chassis Steel & Daughterboard PBR, Workshop Lighting, Ambient Dust Motes, Probes & ACES
             ApplyMotherboardPcbPbr(mats);
             ApplyChassisBoxUvPbr(mats);
+            FixBrokenStandardShadersInActiveScene(mats);
             UpgradeWorkshopLighting();
             EnsureAmbientDustMotes();
             UpgradeVolumePostProcessing();
@@ -222,7 +223,8 @@ namespace MicroRepair.Editor
                 Texture2D normalMap = null, float bumpScale = 0.35f,
                 Texture2D msMap = null, Texture2D albedoMap = null,
                 string emissionHex = null, float emissionMult = 0f,
-                bool transparent = false, float alpha = 1f, Vector2? tiling = null)
+                bool transparent = false, float alpha = 1f, Vector2? tiling = null,
+                bool allowMpbEmission = false)
             {
                 string path = $"{MaterialsDir}/{name}.mat";
                 var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -274,11 +276,20 @@ namespace MicroRepair.Editor
 
                 if (!string.IsNullOrEmpty(emissionHex) && emissionMult > 0f && ColorUtility.TryParseHtmlString(emissionHex, out Color emCol))
                 {
+                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                     mat.EnableKeyword("_EMISSION");
                     mat.SetColor("_EmissionColor", emCol * emissionMult);
                 }
+                else if (allowMpbEmission)
+                {
+                    // Keeps _EmissionColor black at rest while allowing URP MaterialPropertyBlock emission highlights!
+                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor", Color.black);
+                }
                 else
                 {
+                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
                     mat.DisableKeyword("_EMISSION");
                     mat.SetColor("_EmissionColor", Color.black);
                 }
@@ -318,7 +329,7 @@ namespace MicroRepair.Editor
             Make("M_Hero_RubberGrip",     "#1A1F26", 0.00f, 0.26f, texRubberN, 0.72f, texRubberMS,null, null, 0f, false, 1f, new Vector2(2.2f, 2.2f));
             Make("M_Hero_CyanAccent",     "#18BFE8", 0.10f, 0.68f, texPlastN,  0.18f, texPlastMS, null, null, 0f, false, 1f, t2);
             Make("M_Hero_CyanGlow",       "#24DCFF", 0.00f, 0.80f, null,       0.00f, null,       null, "#24DCFF", 2.0f);
-            Make("M_Hero_OrangeAccent",   "#F2681A", 0.05f, 0.64f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, t2);
+            Make("M_Hero_OrangeAccent",   "#F2681A", 0.05f, 0.64f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, t2, allowMpbEmission: true);
             Make("M_Hero_BlueAccent",     "#1F6FE5", 0.05f, 0.64f, texPlastN,  0.22f, texPlastMS, null, null, 0f, false, 1f, t2);
             Make("M_Hero_YellowAccent",   "#F5C024", 0.08f, 0.62f, texPlastN,  0.20f, texPlastMS, null, null, 0f, false, 1f, t2);
             Make("M_Hero_RedAccent",      "#E63228", 0.08f, 0.64f, texPlastN,  0.20f, texPlastMS, null, null, 0f, false, 1f, t2);
@@ -333,7 +344,7 @@ namespace MicroRepair.Editor
             Make("M_Hero_ClearAcrylic",   "#B8E6FA", 0.04f, 0.94f, null,       0.00f, null,       null, null, 0f, true, 0.22f);
             Make("M_Hero_FuseGlass",      "#C6ECFA", 0.04f, 0.94f, null,       0.00f, null,       null, null, 0f, true, 0.38f);
             Make("M_Hero_BristleCyan",    "#6FDDF5", 0.00f, 0.38f, texNylonN,  0.35f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
-            Make("M_Hero_IronTipHot",     "#D49B6A", 0.88f, 0.74f, texMetalN,  0.20f, null,       null, null, 0f, false, 1f, t2);
+            Make("M_Hero_IronTipHot",     "#D49B6A", 0.88f, 0.74f, texMetalN,  0.20f, null,       null, null, 0f, false, 1f, t2, allowMpbEmission: true);
             Make("M_Hero_FlashlightLens", "#FFF5D6", 0.00f, 0.88f, null,       0.00f, null,       null, "#FFEFA8", 1.35f);
             Make("M_Hero_AntennaOrb",     "#30E2FF", 0.05f, 0.85f, null,       0.00f, null,       null, "#30E2FF", 1.8f);
             Make("M_Hero_AmberLED",       "#FF9822", 0.00f, 0.80f, null,       0.00f, null,       null, "#FF9822", 2.0f);
@@ -817,7 +828,10 @@ namespace MicroRepair.Editor
             if (portal == null) return false;
             DisablePrimitiveRenderer(portal.transform, "Portal_Base");
             DisablePrimitiveRenderer(portal.transform, "Portal_Ring");
-            return ReplaceVisualChild(portal.transform, $"{Stage2ModelsDir}/Station_ReversePortal.fbx") != null;
+            var inst = ReplaceVisualChild(portal.transform, $"{Stage2ModelsDir}/Station_ReversePortal.fbx");
+            if (inst == null) return false;
+            AssignSerializedRenderer(portal.GetComponent<VRReverseTeleportPortal>(), "portalRingRenderer", FindChildRenderer(inst, "ReversePortal_Ring"));
+            return true;
         }
 
         private static bool ApplyTeleportUrn()
@@ -831,7 +845,10 @@ namespace MicroRepair.Editor
             }
             DisablePrimitiveRenderer(urn.transform, "Urn_Portal_Ring");
             DisablePrimitiveRenderer(urn.transform, "Urn_Body");
-            return ReplaceVisualChild(urn.transform, $"{Stage2ModelsDir}/Station_TeleportUrn.fbx") != null;
+            var inst = ReplaceVisualChild(urn.transform, $"{Stage2ModelsDir}/Station_TeleportUrn.fbx");
+            if (inst == null) return false;
+            AssignSerializedRenderer(urn.GetComponent<VRTeleportUrn>(), "portalRingRenderer", FindChildRenderer(inst, "TeleportUrn_PortalRing"));
+            return true;
         }
 
         private static bool ApplyStarChest()
@@ -1081,24 +1098,82 @@ namespace MicroRepair.Editor
                 }
             }
 
-            // Polish PSU Stabilizer Puzzle PBR materials (metallic/smoothness sheen without breaking colors or emission!)
-            void PolishMat(string path, float met, float sm)
+            // Polish PSU Stabilizer Puzzle PBR materials + enable URP _EMISSION on all MPB-glow materials!
+            void PolishMat(string path, float met, float sm, bool enableEmission = false)
             {
                 var m = AssetDatabase.LoadAssetAtPath<Material>(path);
                 if (m == null) return;
                 if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", met);
                 if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", sm);
+                if (enableEmission)
+                {
+                    m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                    m.EnableKeyword("_EMISSION");
+                }
                 EditorUtility.SetDirty(m);
             }
-            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Gold.mat",     0.94f, 0.84f);
-            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_AmberBus.mat", 0.82f, 0.72f);
-            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_BlueBus.mat",  0.82f, 0.72f);
-            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Glass.mat",    0.06f, 0.94f);
-            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LidGlass.mat",   0.05f, 0.94f);
-            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LatchOrange.mat",0.12f, 0.64f);
-            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_DockCyan.mat",   0.18f, 0.78f);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Gold.mat",          0.94f, 0.84f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_AmberBus.mat",      0.82f, 0.72f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_BlueBus.mat",       0.82f, 0.72f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Glass.mat",         0.06f, 0.94f, false);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LidGlass.mat",    0.05f, 0.94f, false);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LatchOrange.mat", 0.12f, 0.64f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LatchLED.mat",    0.10f, 0.76f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_DockCyan.mat",    0.18f, 0.78f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_ElectroLock_LED.mat",    0.10f, 0.76f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_RevPortal_Ring.mat",     0.20f, 0.68f, true);
+
+            // Repair missing VRPsuTestButtonTrigger script on East_Test_Button/Hand_Trigger!
+            var puzzleRoot = FindObjectEvenIfInactive("PSU_Stabilizer_Puzzle_Root");
+            if (puzzleRoot != null)
+            {
+                var stab = puzzleRoot.GetComponent<VRPsuStabilizerPuzzle>();
+                foreach (var tr in puzzleRoot.GetComponentsInChildren<Transform>(true))
+                {
+                    if (tr.name == "Hand_Trigger" && tr.parent != null && tr.parent.name.Contains("Test_Button"))
+                    {
+                        GameObjectUtility.RemoveMonoBehavioursWithMissingScript(tr.gameObject);
+                        var trig = tr.GetComponent<VRPsuTestButtonTrigger>();
+                        if (trig == null) trig = tr.gameObject.AddComponent<VRPsuTestButtonTrigger>();
+                        trig.Init(stab);
+                        EditorUtility.SetDirty(trig);
+                        EditorUtility.SetDirty(tr.gameObject);
+                        count++;
+                    }
+                }
+            }
 
             return count;
+        }
+
+        private static void FixBrokenStandardShadersInActiveScene(Dictionary<string, Material> mats)
+        {
+            if (mats == null || !mats.TryGetValue("M_Hero_SlateDark", out var fallbackMat) || fallbackMat == null) return;
+            var renderers = UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            int fixedCount = 0;
+            foreach (var r in renderers)
+            {
+                if (r == null) continue;
+                var smats = r.sharedMaterials;
+                if (smats == null || smats.Length == 0) continue;
+                bool changed = false;
+                for (int i = 0; i < smats.Length; i++)
+                {
+                    if (smats[i] != null && smats[i].shader != null &&
+                        (smats[i].shader.name == "Standard" || smats[i].shader.name.Contains("Error")))
+                    {
+                        smats[i] = fallbackMat;
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    r.sharedMaterials = smats;
+                    EditorUtility.SetDirty(r);
+                    fixedCount++;
+                }
+            }
+            if (fixedCount > 0) Debug.Log($"[FixikiBlenderVisualsApplier] Replaced {fixedCount} non-URP Standard shaders with URP Lit.");
         }
 
         private static int ApplySupplyCapsuleAndPack()
@@ -1221,7 +1296,14 @@ namespace MicroRepair.Editor
 
             EditorSceneManager.OpenScene(HubScenePath, OpenSceneMode.Single);
 
-            // Upgrade Hub Trophy Golden Transistors with our sculpted 24K Gold Blender GoldenTransistor!
+            // Replace any non-URP Standard shaders on BNG IK placeholder hand cubes in HubScene!
+            var slateFallback = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsDir}/M_Hero_SlateDark.mat");
+            if (slateFallback != null)
+            {
+                FixBrokenStandardShadersInActiveScene(new Dictionary<string, Material> { ["M_Hero_SlateDark"] = slateFallback });
+            }
+
+            // Upgrade Hub Trophy Golden Transistors with our sculpted 24K Gold Blender GoldenTransistor seated solidly in Stand_Base!
             for (int i = 1; i <= 3; i++)
             {
                 var trGo = FindObjectEvenIfInactive($"Trophy_Transistor_{i}");
@@ -1235,9 +1317,9 @@ namespace MicroRepair.Editor
                 var inst = ReplaceVisualChild(trGo.transform, $"{Stage2ModelsDir}/Part_GoldenTransistor.fbx");
                 if (inst != null)
                 {
-                    inst.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+                    inst.transform.localPosition = new Vector3(0f, -0.102f, 0f);
                     inst.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
-                    inst.transform.localScale = Vector3.one * 0.22f;
+                    inst.transform.localScale = Vector3.one * 0.25f;
                 }
             }
 

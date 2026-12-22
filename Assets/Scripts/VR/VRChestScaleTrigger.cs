@@ -142,7 +142,8 @@ namespace MicroRepair.VR
         {
             if (scaleController == null)
             {
-                scaleController = GetComponentInParent<VRScaleModeController>() ?? FindFirstObjectByType<VRScaleModeController>();
+                scaleController = GetComponentInParent<VRScaleModeController>();
+                if (scaleController == null) scaleController = FindFirstObjectByType<VRScaleModeController>();
             }
 
             if (headTransform == null)

@@ -300,11 +300,14 @@ def build_teleport_urn(mats):
         set_smooth_with_bevel(rib, 0.003, 2)
         parts.append(rib)
 
-    # Glowing Cyan portal vortex floor disc + rim energy ring!
+    join_objects(parts, "TeleportUrn_Body", col, uv_scale=6.0)
+
+    # Separate Glowing Cyan portal vortex floor disc + rim energy ring (wired to VRTeleportUrn.portalRingRenderer!)
+    ring_parts = []
     bm = bm_cylinder(0.070, 0.006, segments=28, axis="Z", center=(0, 0, 0.025))
     disc = create_mesh_obj("Urn_VortexFloor", bm, mats["cyan_emissive"], col)
     set_smooth_with_bevel(disc, 0.001, 1)
-    parts.append(disc)
+    ring_parts.append(disc)
 
     bm = bm_lathe([
         (0.0945, 0.131),
@@ -316,9 +319,9 @@ def build_teleport_urn(mats):
     ], segments=32, axis="Z", cap_start=False, cap_end=False)
     rim = create_mesh_obj("Urn_RimGlow", bm, mats["cyan_emissive"], col)
     set_smooth_with_bevel(rim, 0.0)
-    parts.append(rim)
+    ring_parts.append(rim)
 
-    join_objects(parts, "TeleportUrn_Visual", col, uv_scale=6.0)
+    join_objects(ring_parts, "TeleportUrn_PortalRing", col, uv_scale=6.0)
     export_collection_fbx(col, os.path.join(OUT_FBX_DIR, "Station_TeleportUrn.fbx"))
     return col
 

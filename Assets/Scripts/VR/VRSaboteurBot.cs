@@ -83,6 +83,7 @@ namespace MicroRepair.VR
         private Vector3 _carryOriginPos;
         private bool _isDestroying;
         private MaterialPropertyBlock _visorMpb;
+        private bool _usingHeroVisual;
 
         private Rigidbody _rb;
         private BoxCollider _col;
@@ -160,7 +161,7 @@ namespace MicroRepair.VR
             _stateTimer = 0f;
             _lastProgressPos = spawnPos;
             _nextChitterTime = Time.unscaledTime + Random.Range(4f, 10f);
-            SetVisorColor(new Color(0.95f, 0.18f, 0.14f), 1.4f);
+            SetVisorColor(new Color(1.0f, 0.05f, 0.04f), 1.6f);
             ChooseNextPatrolPoint();
         }
 
@@ -904,7 +905,8 @@ namespace MicroRepair.VR
             {
                 if (_legs[i] == null) continue;
                 float swing = moving ? Mathf.Sin(_walkAnimPhase + (i % 2 == 0 ? 0f : Mathf.PI)) * 18f : 0f;
-                _legs[i].localRotation = Quaternion.Euler(swing, 0f, i < 2 ? 22f : -22f);
+                float baseZ = _usingHeroVisual ? 0f : (i < 2 ? 22f : -22f);
+                _legs[i].localRotation = Quaternion.Euler(swing, 0f, baseZ);
             }
 
             float clawAngle = _state == SaboteurBotState.Sabotaging
@@ -927,7 +929,7 @@ namespace MicroRepair.VR
             // Subtle warm emission keeps top stripe & probe antennae readable inside a dark sealed PC from any angle
             _accentMat = CreateMat(sh, new Color(0.88f, 0.42f, 0.08f), 0.18f, 0.24f, new Color(0.88f, 0.36f, 0.04f) * 0.45f);
             _copperMat = CreateMat(sh, new Color(0.82f, 0.48f, 0.22f), 0.72f, 0.34f, new Color(0.95f, 0.56f, 0.18f) * 0.55f);
-            _visorMat = CreateMat(sh, new Color(0.95f, 0.18f, 0.14f), 0.10f, 0.28f, new Color(0.95f, 0.18f, 0.14f) * 1.4f);
+            _visorMat = CreateMat(sh, new Color(1.0f, 0.05f, 0.04f), 0.10f, 0.28f, new Color(1.0f, 0.05f, 0.04f) * 1.6f);
             _visorMpb = new MaterialPropertyBlock();
 
             int grabLayer = LayerMask.NameToLayer("Grabbable");
@@ -964,6 +966,7 @@ namespace MicroRepair.VR
             GameObject heroPrefab = Resources.Load<GameObject>("Models/Character_SaboteurBot");
             if (heroPrefab != null)
             {
+                _usingHeroVisual = true;
                 GameObject vis = Instantiate(heroPrefab, transform);
                 vis.name = "Blender_Saboteur_Visual";
                 vis.transform.localPosition = Vector3.zero;
@@ -981,6 +984,10 @@ namespace MicroRepair.VR
                     {
                         _visorTr = tr;
                         _visorRend = tr.GetComponent<Renderer>();
+                        if (_visorRend != null && _visorMat != null)
+                        {
+                            _visorRend.sharedMaterial = _visorMat;
+                        }
                     }
                     else if (tr.name.IndexOf("Saboteur_Leg_0", System.StringComparison.OrdinalIgnoreCase) >= 0) _legs[0] = tr;
                     else if (tr.name.IndexOf("Saboteur_Leg_1", System.StringComparison.OrdinalIgnoreCase) >= 0) _legs[1] = tr;
@@ -1110,6 +1117,7 @@ namespace MicroRepair.VR
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", sm);
             if (em != Color.black && m.HasProperty(EmissionColorId))
             {
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                 m.EnableKeyword("_EMISSION");
                 m.SetColor(EmissionColorId, em);
             }

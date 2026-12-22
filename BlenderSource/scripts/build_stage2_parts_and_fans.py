@@ -916,7 +916,21 @@ def build_reverse_portal(mats):
     set_smooth_with_bevel(pad, 0.016, 2)
     parts.append(pad)
 
-    # Glowing vortex emitter ring (separate copper/orange torus ring around mouth)
+    # 4 industrial copper induction pylons clamping the portal ring
+    for i in range(4):
+        ang = math.radians(i * 90.0 + 45.0)
+        px, py = 0.54 * math.cos(ang), 0.54 * math.sin(ang)
+        bm = bm_box(0.14, 0.16, 0.22, center=(0, 0, 0))
+        bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(ang, 3, "Z"), verts=bm.verts)
+        bmesh.ops.translate(bm, vec=(px, py, 0.22), verts=bm.verts)
+        pylon = create_mesh_obj(f"Portal_Clamp_{i}", bm, mats["copper"], col)
+        set_smooth_with_bevel(pylon, 0.018, 2)
+        parts.append(pylon)
+
+    join_objects(parts, "ReversePortal_Base", col, uv_scale=1.5)
+
+    # Separate Glowing vortex emitter ring + core disc (wired to VRReverseTeleportPortal.portalRingRenderer!)
+    ring_parts = []
     bm = bmesh.new()
     segs_m, segs_t = 36, 14
     R, r = 0.49, 0.044
@@ -936,28 +950,16 @@ def build_reverse_portal(mats):
             nj = (j + 1) % segs_t
             bm.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    torus = create_mesh_obj("Portal_GlowTorus", bm, mats["portal_orange"], col)
+    torus = create_mesh_obj("Portal_GlowTorus", bm, mats["cyan_emissive"], col)
     set_smooth_with_bevel(torus, 0.0)
-    parts.append(torus)
+    ring_parts.append(torus)
 
-    # 4 industrial copper induction pylons clamping the portal ring
-    for i in range(4):
-        ang = math.radians(i * 90.0 + 45.0)
-        px, py = 0.54 * math.cos(ang), 0.54 * math.sin(ang)
-        bm = bm_box(0.14, 0.16, 0.22, center=(0, 0, 0))
-        bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(ang, 3, "Z"), verts=bm.verts)
-        bmesh.ops.translate(bm, vec=(px, py, 0.22), verts=bm.verts)
-        pylon = create_mesh_obj(f"Portal_Clamp_{i}", bm, mats["copper"], col)
-        set_smooth_with_bevel(pylon, 0.018, 2)
-        parts.append(pylon)
-
-    # Glowing dark-cyan vortex core disc inside base
     bm = bm_cylinder(0.44, 0.03, segments=32, axis="Z", center=(0, 0, 0.155))
     core = create_mesh_obj("Portal_Core", bm, mats["cyan_emissive"], col)
     set_smooth_with_bevel(core, 0.008, 1)
-    parts.append(core)
+    ring_parts.append(core)
 
-    join_objects(parts, "ReversePortal_Visual", col, uv_scale=1.5)
+    join_objects(ring_parts, "ReversePortal_Ring", col, uv_scale=1.5)
     export_collection_fbx(col, os.path.join(OUT_FBX_DIR, "Station_ReversePortal.fbx"))
     return col
 
