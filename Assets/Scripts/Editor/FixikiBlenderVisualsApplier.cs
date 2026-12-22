@@ -80,6 +80,8 @@ namespace MicroRepair.Editor
             if (ApplyReversePortal()) s2++;
             if (ApplyTeleportUrn()) s2++;
             if (ApplyStarChest()) s2++;
+            if (ApplyFrayedCable()) s2++;
+            if (ApplyRamWinch()) s2++;
 
             // Stage 3: Motherboard PCB PBR, Palette Tuning, Reflection Probes & ACES/Bloom Post-Processing
             ApplyMotherboardPcbPbr(mats);
@@ -806,6 +808,120 @@ namespace MicroRepair.Editor
                     lidTr.localPosition = Vector3.zero;
                     lidTr.localRotation = Quaternion.identity;
                     lidTr.localScale = Vector3.one;
+                }
+            }
+            return true;
+        }
+
+        private static bool ApplyFrayedCable()
+        {
+            var cable = FindObjectEvenIfInactive("VR_Frayed_Cable_Task");
+            if (cable == null) return false;
+
+            string[] oldParts =
+            {
+                "Cable_Clamp_0", "Cable_Riser_0", "Cable_Elbow_0", "Cable_Sleeve_0",
+                "Cable_Clamp_1", "Cable_Riser_1", "Cable_Elbow_1", "Cable_Sleeve_1",
+                "Bare_Copper_0", "Bare_Copper_1", "Bare_Copper_2", "Bare_Copper_3", "Bare_Copper_4"
+            };
+            foreach (string part in oldParts) DisablePrimitiveRenderer(cable.transform, part);
+
+            var inst = ReplaceVisualChild(cable.transform, $"{Stage2ModelsDir}/Station_FrayedCable.fbx");
+            if (inst == null) return false;
+
+            // Wire FrayedCable_BareCopper into VRFrayedCableTask.bareCopperVisuals so it hides cleanly once wrapped!
+            var task = cable.GetComponent<VRFrayedCableTask>();
+            var bareCopperTr = FindChildTransform(inst, "FrayedCable_BareCopper");
+            if (task != null && bareCopperTr != null)
+            {
+                var so = new SerializedObject(task);
+                var prop = so.FindProperty("bareCopperVisuals");
+                if (prop != null && prop.isArray)
+                {
+                    prop.ClearArray();
+                    prop.InsertArrayElementAtIndex(0);
+                    prop.GetArrayElementAtIndex(0).objectReferenceValue = bareCopperTr.gameObject;
+                    so.ApplyModifiedProperties();
+                    EditorUtility.SetDirty(task);
+                }
+            }
+            return true;
+        }
+
+        private static bool ApplyRamWinch()
+        {
+            var winch = FindObjectEvenIfInactive("VR_RAM_Winch_Station");
+            if (winch == null) return false;
+
+            DisablePrimitiveRenderer(winch.transform, "Winch_Pedestal");
+            DisablePrimitiveRenderer(winch.transform, "Winch_Drum");
+
+            Transform crankPivot = winch.transform.Find("Crank_Pivot");
+            if (crankPivot != null)
+            {
+                DisablePrimitiveRenderer(crankPivot, "Crank_Arm");
+                DisablePrimitiveRenderer(crankPivot, "Crank_Handle");
+            }
+
+            var inst = ReplaceVisualChild(winch.transform, $"{Stage2ModelsDir}/Station_RamWinch.fbx");
+            if (inst == null) return false;
+
+            PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            var winchComp = winch.GetComponent<VRRamWinch>();
+
+            // Wire rotating grooved drum around clean local +X axis at (0, 1.18, 0)
+            Transform oldDrumPivot = winch.transform.Find("Blender_Winch_Drum");
+            if (oldDrumPivot != null) UnityEngine.Object.DestroyImmediate(oldDrumPivot.gameObject);
+            Transform drumTr = FindChildTransform(inst, "RamWinch_Drum");
+            if (drumTr != null)
+            {
+                drumTr.name = "Blender_Winch_Drum";
+                drumTr.SetParent(winch.transform, false);
+                drumTr.localPosition = new Vector3(0f, 1.18f, 0f);
+                drumTr.localRotation = Quaternion.identity;
+                drumTr.localScale = Vector3.one;
+                if (winchComp != null)
+                {
+                    var so = new SerializedObject(winchComp);
+                    var drumProp = so.FindProperty("drumVisual");
+                    if (drumProp != null)
+                    {
+                        drumProp.objectReferenceValue = drumTr;
+                        so.ApplyModifiedProperties();
+                        EditorUtility.SetDirty(winchComp);
+                    }
+                }
+            }
+
+            // Wire Crank Arm + Crank Handle under Crank_Pivot (keep Crank_Handle collider untouched!)
+            if (crankPivot != null)
+            {
+                Transform oldArm = crankPivot.Find("Blender_Winch_CrankArm");
+                if (oldArm != null) UnityEngine.Object.DestroyImmediate(oldArm.gameObject);
+                Transform oldHdl = crankPivot.Find("Blender_Winch_CrankHandle");
+                if (oldHdl != null) UnityEngine.Object.DestroyImmediate(oldHdl.gameObject);
+
+                Transform armTr = FindChildTransform(inst, "RamWinch_CrankArm");
+                if (armTr != null)
+                {
+                    armTr.name = "Blender_Winch_CrankArm";
+                    armTr.SetParent(crankPivot, false);
+                    armTr.localPosition = Vector3.zero;
+                    armTr.localRotation = Quaternion.identity;
+                    armTr.localScale = Vector3.one;
+                }
+
+                Transform hdlTr = FindChildTransform(inst, "RamWinch_CrankHandle");
+                if (hdlTr != null)
+                {
+                    hdlTr.name = "Blender_Winch_CrankHandle";
+                    hdlTr.SetParent(crankPivot, false);
+                    hdlTr.localPosition = Vector3.zero;
+                    hdlTr.localRotation = Quaternion.identity;
+                    hdlTr.localScale = Vector3.one;
+                    var hdlRend = hdlTr.GetComponent<Renderer>();
+                    AssignSerializedRenderer(winchComp, "handleRenderer", hdlRend);
                 }
             }
             return true;

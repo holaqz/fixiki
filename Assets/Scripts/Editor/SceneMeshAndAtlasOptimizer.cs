@@ -407,7 +407,10 @@ namespace MicroRepair.Editor
                 "Case_Boundary_Colliders",
                 "Blender_Hero_Visual",
                 "Blender_SpinShaft",
-                "Blender_Chest_Lid"
+                "Blender_Chest_Lid",
+                "Blender_Winch_Drum",
+                "Blender_Winch_CrankArm",
+                "Blender_Winch_CrankHandle"
             };
 
             string[] materialProtectedNames =
