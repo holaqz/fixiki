@@ -404,7 +404,9 @@ namespace MicroRepair.Editor
                 "Small_Scale_Button",
                 "Workshop_Diagnostic_Board",
                 "HDD_Cutout_Seam_Blocker",
-                "Case_Boundary_Colliders"
+                "Case_Boundary_Colliders",
+                "Blender_Hero_Visual",
+                "Blender_SpinShaft"
             };
 
             string[] materialProtectedNames =
@@ -582,7 +584,8 @@ namespace MicroRepair.Editor
                     || mn == "Mat_Block1_OrangeBtn"
                     || mn.StartsWith("Mat_Block3_Polarity", StringComparison.Ordinal)
                     || mn.StartsWith("Mat_Block3_Tape", StringComparison.Ordinal)
-                    || mn == "Mat_Block3_CopperBare")
+                    || mn == "Mat_Block3_CopperBare"
+                    || mn.StartsWith("M_Hero_", StringComparison.Ordinal))
                 {
                     return true;
                 }
