@@ -82,6 +82,7 @@ namespace MicroRepair.Editor
             if (ApplyStarChest()) s2++;
             if (ApplyFrayedCable()) s2++;
             if (ApplyRamWinch()) s2++;
+            s2 += ApplyMotherboardLandmarks();
 
             // Stage 3: Motherboard PCB PBR, Palette Tuning, Reflection Probes & ACES/Bloom Post-Processing
             ApplyMotherboardPcbPbr(mats);
@@ -925,6 +926,27 @@ namespace MicroRepair.Editor
                 }
             }
             return true;
+        }
+
+        private static int ApplyMotherboardLandmarks()
+        {
+            int count = 0;
+            var landmarks = new[]
+            {
+                ("CPU_Tower_Cooler",       "Landmark_CPUTowerCooler.fbx"),
+                ("Northbridge_Heatsink",   "Landmark_NorthbridgeHeatsink.fbx"),
+                ("Southbridge_ProBuilder", "Landmark_SouthbridgeHeatsink.fbx"),
+            };
+
+            foreach (var (goName, fbx) in landmarks)
+            {
+                var go = FindObjectEvenIfInactive(goName);
+                if (go == null) continue;
+                // Keep MeshCollider on root 100% untouched; hide only flat primitive renderer!
+                DisableOwnRenderer(go);
+                if (ReplaceVisualChild(go.transform, $"{Stage2ModelsDir}/{fbx}") != null) count++;
+            }
+            return count;
         }
 
         // ==================== STAGE 3 ====================
