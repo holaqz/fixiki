@@ -97,6 +97,9 @@ namespace MicroRepair.VR
         public bool IsDiagnosed { get; private set; }
         public int InstalledWrongAmps { get; private set; }
         public bool IsRepaired => _state == FuseSlotState.Intact || _state == FuseSlotState.Repaired;
+        public bool CanBeSabotaged => gameObject.activeInHierarchy &&
+            (_state == FuseSlotState.Repaired || _state == FuseSlotState.ReplacedWrong || _state == FuseSlotState.HalfSeated) &&
+            _installedItem != null;
         public bool IsHalfSeated => _state == FuseSlotState.HalfSeated;
         public bool HalfSeatedTopEnd => _halfSeatedTopEnd;
         public VRFuseItem InstalledItem => _installedItem;
@@ -1333,6 +1336,17 @@ namespace MicroRepair.VR
             }
 
             ReleaseSeatedFuse(pcEject);
+        }
+
+        public bool SabotageYankFuse(out VRFuseItem yankedFuse)
+        {
+            yankedFuse = null;
+            if (!CanBeSabotaged) return false;
+            yankedFuse = _installedItem;
+            ReleaseSeatedFuse(pushForward: true);
+            _snapCooldownUntil = Time.unscaledTime + 2.0f;
+            PCRepairGameManager.Instance?.NotifyRepairProgress($"Саботажник выдернул предохранитель {slotLabel}!", true);
+            return yankedFuse != null;
         }
 
         private void ReleaseSeatedFuse(bool pushForward)

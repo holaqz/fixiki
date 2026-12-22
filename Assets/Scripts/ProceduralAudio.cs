@@ -5,6 +5,14 @@ namespace MicroRepair
     public class ProceduralAudio : MonoBehaviour
     {
         private static ProceduralAudio _instance;
+        private static bool _isQuitting;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _isQuitting = false;
+        }
+
         public static bool HasInstance => _instance != null;
         public static ProceduralAudio Instance
         {
@@ -12,6 +20,7 @@ namespace MicroRepair
             {
                 if (_instance == null)
                 {
+                    if (_isQuitting) return null;
                     GameObject go = new GameObject("ProceduralAudio");
                     _instance = go.AddComponent<ProceduralAudio>();
                     if (Application.isPlaying)
@@ -43,6 +52,20 @@ namespace MicroRepair
         private AudioClip _capPopClip;
         private AudioClip _tapeWrapClip;
         private AudioClip _probeBeepClip;
+        private AudioClip _botChitterClip;
+        private AudioClip _botTinkerClip;
+        private AudioClip _botFleeClip;
+        private AudioClip _botOverloadClip;
+
+        private float _nextBotChitterTime;
+        private float _nextBotTinkerTime;
+        private float _nextBotFleeTime;
+        private float _nextBotOverloadTime;
+
+        private void OnApplicationQuit()
+        {
+            _isQuitting = true;
+        }
 
         private void Awake()
         {
@@ -78,6 +101,10 @@ namespace MicroRepair
             _capPopClip = CreateCapacitorPopClip("CapacitorPop", 0.90f);
             _tapeWrapClip = CreateTapeWrapClip("TapeWrap", 0.075f);
             _probeBeepClip = CreateToneClip("ProbeBeep", 1350f, 0.075f);
+            _botChitterClip = CreateBotChitterClip("BotChitter", 0.14f);
+            _botTinkerClip = CreateBotTinkerClip("BotTinker", 0.09f);
+            _botFleeClip = CreateBotFleeClip("BotFlee", 0.22f);
+            _botOverloadClip = CreateBotOverloadClip("BotOverload", 0.34f);
         }
 
         private void OnDestroy()
@@ -100,6 +127,10 @@ namespace MicroRepair
             DestroyClip(ref _capPopClip);
             DestroyClip(ref _tapeWrapClip);
             DestroyClip(ref _probeBeepClip);
+            DestroyClip(ref _botChitterClip);
+            DestroyClip(ref _botTinkerClip);
+            DestroyClip(ref _botFleeClip);
+            DestroyClip(ref _botOverloadClip);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -177,6 +208,38 @@ namespace MicroRepair
                 _oneShotSource.PlayOneShot(_probeBeepClip, 0.20f);
         }
 
+        public void PlayBotChitter()
+        {
+            if (Time.unscaledTime < _nextBotChitterTime) return;
+            _nextBotChitterTime = Time.unscaledTime + 2.2f;
+            if (_oneShotSource != null && _botChitterClip != null)
+                _oneShotSource.PlayOneShot(_botChitterClip, 0.20f);
+        }
+
+        public void PlayBotTinker()
+        {
+            if (Time.unscaledTime < _nextBotTinkerTime) return;
+            _nextBotTinkerTime = Time.unscaledTime + 1.0f;
+            if (_oneShotSource != null && _botTinkerClip != null)
+                _oneShotSource.PlayOneShot(_botTinkerClip, 0.20f);
+        }
+
+        public void PlayBotFlee()
+        {
+            if (Time.unscaledTime < _nextBotFleeTime) return;
+            _nextBotFleeTime = Time.unscaledTime + 0.6f;
+            if (_oneShotSource != null && _botFleeClip != null)
+                _oneShotSource.PlayOneShot(_botFleeClip, 0.26f);
+        }
+
+        public void PlayBotOverload()
+        {
+            if (Time.unscaledTime < _nextBotOverloadTime) return;
+            _nextBotOverloadTime = Time.unscaledTime + 0.5f;
+            if (_oneShotSource != null && _botOverloadClip != null)
+                _oneShotSource.PlayOneShot(_botOverloadClip, 0.32f);
+        }
+
         public void SetFanHum(bool active)
         {
             if (_fanHumSource == null) return;
@@ -194,6 +257,20 @@ namespace MicroRepair
             {
                 _fanHumSource.clip = _fanHumClip;
                 _fanHumSource.Play();
+            }
+        }
+
+        public void StopAllLoops()
+        {
+            _vacuumLoopActive = false;
+            _solderLoopActive = false;
+            if (_loopSource != null && _loopSource.isPlaying)
+            {
+                _loopSource.Stop();
+            }
+            if (_fanHumSource != null && _fanHumSource.isPlaying)
+            {
+                _fanHumSource.Stop();
             }
         }
 
@@ -502,6 +579,79 @@ namespace MicroRepair
 
             AudioClip clip = AudioClip.Create(name, samplesCount, 1, sampleRate, false);
             clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private AudioClip CreateBotChitterClip(string name, float duration)
+        {
+            int sr = 44100;
+            int n = (int)(sr * duration);
+            float[] s = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float norm = (float)i / n;
+                float freq = norm < 0.45f ? Mathf.Lerp(980f, 1480f, norm / 0.45f) : Mathf.Lerp(1220f, 880f, (norm - 0.45f) / 0.55f);
+                float env = norm < 0.45f ? Mathf.Sin((norm / 0.45f) * Mathf.PI) : Mathf.Sin(((norm - 0.45f) / 0.55f) * Mathf.PI);
+                s[i] = Mathf.Sin(2f * Mathf.PI * freq * t) * env * 0.45f;
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(s, 0);
+            return clip;
+        }
+
+        private AudioClip CreateBotTinkerClip(string name, float duration)
+        {
+            int sr = 44100;
+            int n = (int)(sr * duration);
+            float[] s = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float norm = (float)i / n;
+                float env = Mathf.Exp(-t * 42f);
+                float servo = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(320f, 640f, norm) * t) * 0.5f;
+                float tick = (Random.value * 2f - 1f) * 0.45f * Mathf.Exp(-t * 110f);
+                s[i] = Mathf.Clamp((servo + tick) * env, -1f, 1f) * 0.7f;
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(s, 0);
+            return clip;
+        }
+
+        private AudioClip CreateBotFleeClip(string name, float duration)
+        {
+            int sr = 44100;
+            int n = (int)(sr * duration);
+            float[] s = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float norm = (float)i / n;
+                float freq = Mathf.Lerp(1750f, 620f, norm) + Mathf.Sin(t * 90f) * 140f;
+                float env = Mathf.Clamp01(norm * 18f) * Mathf.Pow(1f - norm, 1.4f);
+                s[i] = Mathf.Sin(2f * Mathf.PI * freq * t) * env * 0.55f;
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(s, 0);
+            return clip;
+        }
+
+        private AudioClip CreateBotOverloadClip(string name, float duration)
+        {
+            int sr = 44100;
+            int n = (int)(sr * duration);
+            float[] s = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float norm = (float)i / n;
+                float powerDown = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(920f, 110f, norm * norm) * t) * (1f - norm) * 0.6f;
+                float zap = (Random.value * 2f - 1f) * Mathf.Exp(-t * 18f) * (Mathf.Sin(t * 190f) > 0f ? 0.65f : 0.15f);
+                s[i] = Mathf.Clamp(powerDown + zap, -1f, 1f) * 0.72f;
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(s, 0);
             return clip;
         }
     }

@@ -24,13 +24,13 @@ namespace MicroRepair.VR
 
         [Header("Extraction Settings")]
         [SerializeField] private float pullOutDistance = 0.22f;
-        [SerializeField] private float unsolderedPullOutDistance = 0.18f;
+        [SerializeField] private float unsolderedPullOutDistance = 0.24f;
 
         [Header("Manual Placement Tolerance")]
-        [SerializeField] private float placementRadiusXZ = 0.16f;
-        [SerializeField] private float placementToleranceY = 0.24f;
-        [SerializeField] private float maxTiltDegrees = 24f;
-        [SerializeField] private float maxLeadYawErrorDeg = 22f;
+        [SerializeField] private float placementRadiusXZ = 0.42f;
+        [SerializeField] private float placementToleranceY = 0.55f;
+        [SerializeField] private float maxTiltDegrees = 36f;
+        [SerializeField] private float maxLeadYawErrorDeg = 32f;
 
         private Vector3 _brokenStartLocalPos;
         private Vector3 _brokenStartWorldPos;
@@ -54,10 +54,37 @@ namespace MicroRepair.VR
 
         public FixableCapacitor Capacitor => capacitor;
         public Grabbable BrokenCapGrabbable => brokenCapGrabbable;
+        public Grabbable NewCapGrabbable => newCapGrabbable;
+
+        public void SetSpareOrigin(Vector3 worldPos, Quaternion worldRot, Transform parent)
+        {
+            _spareOriginPos = worldPos;
+            _spareOriginRot = worldRot;
+            _spareOriginParent = parent;
+            _spareOriginCaptured = true;
+        }
+        public bool CanStealUnsolderedCapacitor => IsPowerSafe && capacitor != null &&
+            (capacitor.State == CapacitorState.NewPlaced || capacitor.State == CapacitorState.EmptySocket) &&
+            newCapGrabbable != null &&
+            newCapGrabbable.gameObject.activeInHierarchy &&
+            !newCapGrabbable.BeingHeld;
         private bool IsPowerSafe => _mgr == null || _mgr.IsPowerCut;
+
+        public void ApplyVrPlacementTolerances()
+        {
+            placementRadiusXZ = 0.42f;
+            placementToleranceY = 0.55f;
+            maxTiltDegrees = 36f;
+            maxLeadYawErrorDeg = 32f;
+            unsolderedPullOutDistance = 0.24f;
+        }
 
         private void Awake()
         {
+            if (placementRadiusXZ < 0.35f)
+            {
+                ApplyVrPlacementTolerances();
+            }
             if (capacitor == null)
             {
                 capacitor = GetComponent<FixableCapacitor>();
@@ -245,6 +272,25 @@ namespace MicroRepair.VR
             {
                 _wasHoldingSpare = newCapGrabbable != null && newCapGrabbable.BeingHeld;
             }
+        }
+
+        public bool SabotageStealUnsolderedCapacitor(out Grabbable stolenCap)
+        {
+            stolenCap = null;
+            if (!CanStealUnsolderedCapacitor) return false;
+            stolenCap = newCapGrabbable;
+
+            if (capacitor.State == CapacitorState.NewPlaced)
+            {
+                capacitor.TryRemoveUnsolderedNewCapacitor();
+            }
+
+            UnlockRigidbodyForFreeHandling(newCapGrabbable);
+            newCapGrabbable.enabled = true;
+            newCapGrabbable.CanBeSnappedToSnapZone = true;
+            newCapGrabbable.ForceDisableKinematicOnDrop = true;
+            PCRepairGameManager.Instance?.NotifyRepairProgress("Саботажник утащил неприпаянный конденсатор!", true);
+            return true;
         }
 
         public void Configure(
@@ -672,6 +718,7 @@ namespace MicroRepair.VR
                         newCapGrabbable.transform.SetPositionAndRotation(_spareOriginPos, _spareOriginRot);
                     }
                     newCapGrabbable.gameObject.SetActive(true);
+                    newCapGrabbable.ForceDisableKinematicOnDrop = true;
                     newCapGrabbable.enabled = true;
                     var sRb = newCapGrabbable.GetComponent<Rigidbody>();
                     if (sRb != null)
@@ -682,7 +729,7 @@ namespace MicroRepair.VR
                             sRb.angularVelocity = Vector3.zero;
                         }
                         sRb.constraints = RigidbodyConstraints.None;
-                        sRb.isKinematic = false;
+                        sRb.isKinematic = true;
                         sRb.useGravity = true;
                     }
                 }

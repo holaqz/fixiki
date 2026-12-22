@@ -36,6 +36,8 @@ namespace MicroRepair.VR
         private PCRepairGameManager _mgr;
 
         public bool IsRepaired { get; private set; }
+        public Transform CableCenter => cableCenter != null ? cableCenter : transform;
+        public bool CanBeSabotaged => (IsRepaired || _accumulatedDegrees >= 180f) && gameObject.activeInHierarchy;
         public float WrapProgress => Mathf.Clamp01(_accumulatedDegrees / Mathf.Max(1f, requiredTurns * 360f));
         public int WrappedBands
         {
@@ -218,6 +220,24 @@ namespace MicroRepair.VR
             }
 
             AdvanceWrapDegrees(degrees, ControllerHand.None);
+            return true;
+        }
+
+        public bool SabotageStripTape()
+        {
+            if (!CanBeSabotaged) return false;
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+            IsRepaired = false;
+            _accumulatedDegrees = 0f;
+            _lastAudioDegStep = 0f;
+            _hasPrevAngle = false;
+            HideRibbon();
+            RefreshWrapVisuals();
+            if (_mgr == null || !_mgr.IsPowerCut)
+            {
+                EmitSparkFlash(18, 6.5f, 0.16f);
+            }
+            _mgr?.NotifyRepairProgress("Саботажник сорвал изоленту с провода!", true);
             return true;
         }
 

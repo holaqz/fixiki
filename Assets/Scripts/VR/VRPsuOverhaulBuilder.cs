@@ -20,6 +20,12 @@ namespace MicroRepair.VR
         private const string StabilizerRootName = "PSU_Stabilizer_Puzzle_Root";
         private const string ReversePortalName = "VR_Reverse_Teleport_Portal";
         private const string TrashTrayName = "Workshop_Trash_Tray";
+        private const string MacroSupplyName = "Macro_Supply_Container";
+        private const string OpenPcDropZoneName = "Open_PC_Drop_Zone";
+        private const string GiantSupplyName = "Giant_Supply_Container";
+        private const string PsuSupplyPackName = "VR_PSU_Supply_Pack";
+        private const string PsuZipDockName = "PSU_Zip_Dock";
+        private const string ElectroLockName = "PSU_Shield_ElectroLock";
 
         private static readonly List<Material> _runtimeMaterials = new List<Material>();
         private static readonly List<Texture2D> _runtimeTextures = new List<Texture2D>();
@@ -45,7 +51,7 @@ namespace MicroRepair.VR
         {
             var mgr = PCRepairGameManager.Instance;
             if (mgr == null) return;
-            if (GameObject.Find(StabilizerRootName) != null && mgr.CleanupManager != null) return;
+            if (GameObject.Find(StabilizerRootName) != null && mgr.CleanupManager != null && mgr.SupplyDropManager != null) return;
             BuildAll(destroyExistingImmediate: false);
         }
 
@@ -58,28 +64,29 @@ namespace MicroRepair.VR
                 return false;
             }
 
-            // Capture chest references from legacy VRCircuitSwitchPuzzle before disabling it
-            Transform chestLidPivot = null;
-            Vector3 chestOpenEuler = new Vector3(105f, 0f, 0f);
-            Collider chestBlocker = null;
-            Grabbable[] unlockOnSolve = new Grabbable[0];
-            Renderer lockLed = null;
-
+            // Capture chest references from legacy VRCircuitSwitchPuzzle before disabling it (no longer used for screwdriver)
             var legacyPuzzle = UnityEngine.Object.FindFirstObjectByType<VRCircuitSwitchPuzzle>(FindObjectsInactive.Include);
             if (legacyPuzzle != null)
             {
-                chestLidPivot = legacyPuzzle.ChestLidPivot;
-                chestOpenEuler = legacyPuzzle.ChestOpenEulerOffset;
-                chestBlocker = legacyPuzzle.ChestBlockerCollider;
-                unlockOnSolve = legacyPuzzle.UnlockOnSolve ?? new Grabbable[0];
-                lockLed = legacyPuzzle.LockLedRenderer;
                 legacyPuzzle.enabled = false;
                 legacyPuzzle.gameObject.SetActive(false);
             }
 
-            // Remove old physical multimeter & shelf & Pomogator slot
+            // Reparent canonical tools BEFORE disabling client-PC chest/workbench so they survive cleanly
+            var mvpRoot = GameObject.Find("VR_MVP_Gameplay");
+            var expRoot = GameObject.Find("VR_Expansion_World");
+            ReparentToolPreservingWorldPose("VR_Tool_StarScrewdriver", expRoot != null ? expRoot.transform : null);
+            ReparentToolPreservingWorldPose("VR_Tool_SolderingIron", mvpRoot != null ? mvpRoot.transform : null);
+            ReparentToolPreservingWorldPose("VR_Tool_Tape", mvpRoot != null ? mvpRoot.transform : null);
+
+            // Remove old physical multimeter & shelf, chest, client workbench, and spare capacitor pallet
             DisableByName("VR_Tool_Multimeter");
             DisableByName("PSU_Multimeter_Shelf");
+            DisableByName("PSU_Star_Chest");
+            DisableByName("VR_Repair_Workbench");
+            DisableByName("VR_Spare_Capacitor_Pallet");
+            DisableByName("VR_Flag_Stand");
+            DisableByName("VR_Flashlight_Stand");
             DisableByName("Grapple_Anchor_CPU_Cooler_Top");
             DisableByName("CoinSpawn_5_OnCPUCoolerTop");
             var oldMultimeter = UnityEngine.Object.FindFirstObjectByType<VRMultimeterTool>(FindObjectsInactive.Include);
@@ -94,12 +101,19 @@ namespace MicroRepair.VR
             if (pomogator != null)
             {
                 pomogator.RemoveMultimeterSlot();
+                pomogator.UnlockAllToolsAtStart();
             }
 
             // Clean up previous instances & cached runtime materials for idempotency
             DestroyExisting(StabilizerRootName, destroyExistingImmediate);
             DestroyExisting(ReversePortalName, destroyExistingImmediate);
             DestroyExisting(TrashTrayName, destroyExistingImmediate);
+            DestroyExisting(MacroSupplyName, destroyExistingImmediate);
+            DestroyExisting(OpenPcDropZoneName, destroyExistingImmediate);
+            DestroyExisting(GiantSupplyName, destroyExistingImmediate);
+            DestroyExisting(PsuSupplyPackName, destroyExistingImmediate);
+            DestroyExisting(PsuZipDockName, destroyExistingImmediate);
+            DestroyExisting(ElectroLockName, destroyExistingImmediate);
             for (int i = 0; i < _runtimeMaterials.Count; i++)
             {
                 if (_runtimeMaterials[i] != null) DestroyObj(_runtimeMaterials[i], destroyExistingImmediate);
@@ -293,30 +307,27 @@ namespace MicroRepair.VR
             CreateBadgeWorld(solder2Panel.transform, "Sym_PadA", "▲", new Vector3(0.0f, 0.14f, 0.075f), Quaternion.Euler(0f, 180f, 0f), 32, new Color(0.25f, 0.82f, 1.0f));
             CreateBadgeWorld(solder2Panel.transform, "Sym_PadB", "▼", new Vector3(0.0f, -0.14f, 0.075f), Quaternion.Euler(0f, 180f, 0f), 32, new Color(1.0f, 0.68f, 0.16f));
 
-            // Center TEST Button (recessed collar + ▶ icon)
-            var centerBtn = CreateTestButton(center.transform, "Center_Test_Button", new Vector3(-1.02f, 1.04f, -0.68f), Quaternion.identity, mGreenBtn, mSteel, destroyExistingImmediate);
+            // Single TEST Button lives on East Wall next to the gauges (removed Center_Test_Button)
 
-            // --- OVERHEAD BLUE ARCH (Line A: Pad_0 top -> Y=3.55 -> North Z=-29.30 -> East FAR LEFT) ---
-            CreateGlassConduit(root.transform, "Blue_Arch_Rise", new Vector3(-12.21f, 1.56f, -30.68f), new Vector3(-12.21f, 3.55f, -30.68f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Blue_Arch_J0", new Vector3(-12.21f, 3.55f, -30.68f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
-            CreateGlassConduit(root.transform, "Blue_Arch_ShiftZ", new Vector3(-12.21f, 3.55f, -30.68f), new Vector3(-12.21f, 3.55f, -29.30f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Blue_Arch_J1", new Vector3(-12.21f, 3.55f, -29.30f), 0.20f, mBlueBus, mGlass, destroyExistingImmediate);
-            CreateGlassConduit(root.transform, "Blue_Arch_Span", new Vector3(-12.21f, 3.55f, -29.30f), new Vector3(-7.05f, 3.55f, -29.30f), 0.20f, mBlueBus, mGlass, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Blue_Arch_J2", new Vector3(-7.05f, 3.55f, -29.30f), 0.20f, mBlueBus, mGlass, destroyExistingImmediate);
-            CreateGlassConduit(root.transform, "Blue_Arch_Drop", new Vector3(-7.05f, 3.55f, -29.30f), new Vector3(-7.05f, 1.86f, -29.30f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Blue_Arch_J3", new Vector3(-7.05f, 1.86f, -29.30f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
+            // --- OVERHEAD BLUE ARCH (Line A: Pad_0 top -> Y=3.65 -> Z=-29.15 -> East FAR LEFT) ---
+            CreateGlassConduit(root.transform, "Blue_Arch_Rise", new Vector3(-12.21f, 1.56f, -30.68f), new Vector3(-12.21f, 3.65f, -30.68f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Blue_Arch_J0", new Vector3(-12.21f, 3.65f, -30.68f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
+            CreateGlassConduit(root.transform, "Blue_Arch_ShiftZ", new Vector3(-12.21f, 3.65f, -30.68f), new Vector3(-12.21f, 3.65f, -29.15f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Blue_Arch_J1", new Vector3(-12.21f, 3.65f, -29.15f), 0.20f, mBlueBus, mGlass, destroyExistingImmediate);
+            CreateGlassConduit(root.transform, "Blue_Arch_Span", new Vector3(-12.21f, 3.65f, -29.15f), new Vector3(-7.05f, 3.65f, -29.15f), 0.20f, mBlueBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Blue_Arch_J2", new Vector3(-7.05f, 3.65f, -29.15f), 0.20f, mBlueBus, mGlass, destroyExistingImmediate);
+            CreateGlassConduit(root.transform, "Blue_Arch_Drop", new Vector3(-7.05f, 3.65f, -29.15f), new Vector3(-7.05f, 1.86f, -29.15f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Blue_Arch_J3", new Vector3(-7.05f, 1.86f, -29.15f), 0.18f, mBlueBus, mGlass, destroyExistingImmediate);
 
-            // --- FLOOR AMBER CHANNEL (Line B: Pad_1 bottom -> Y=0.12 -> North Z=-29.30 -> East FAR LEFT) ---
-            CreateBeam(root.transform, "Amber_Drop", new Vector3(-12.21f, 1.08f, -31.04f), new Vector3(-12.21f, 0.12f, -31.04f), 0.10f, mAmberBus, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Amber_Floor_J0", new Vector3(-12.21f, 0.12f, -31.04f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
-            CreateGlassConduit(root.transform, "Amber_Floor_Run1", new Vector3(-12.21f, 0.12f, -31.04f), new Vector3(-9.50f, 0.12f, -31.04f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Amber_Floor_J1", new Vector3(-9.50f, 0.12f, -31.04f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
-            CreateGlassConduit(root.transform, "Amber_Floor_ShiftZ", new Vector3(-9.50f, 0.12f, -31.04f), new Vector3(-9.50f, 0.12f, -29.30f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Amber_Floor_J2", new Vector3(-9.50f, 0.12f, -29.30f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
-            CreateGlassConduit(root.transform, "Amber_Floor_Run2", new Vector3(-9.50f, 0.12f, -29.30f), new Vector3(-7.05f, 0.12f, -29.30f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
-            CreateGlassJoint(root.transform, "Amber_Floor_J3", new Vector3(-7.05f, 0.12f, -29.30f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
-            CreateBeam(root.transform, "Amber_Rise", new Vector3(-7.05f, 0.12f, -29.30f), new Vector3(-7.05f, 0.98f, -29.30f), 0.10f, mAmberBus, destroyExistingImmediate);
-            CreateJoint(root.transform, "Amber_Rise_TopJoint", new Vector3(-7.05f, 0.98f, -29.30f), 0.10f, mAmberBus, destroyExistingImmediate);
+            // --- OVERHEAD AMBER ARCH (Line B: Pad_1 -> Y=3.22 -> Z=-29.48 -> East FAR LEFT, parallel to Blue, clears floor!) ---
+            CreateGlassConduit(root.transform, "Amber_Arch_Rise", new Vector3(-12.21f, 1.18f, -31.04f), new Vector3(-12.21f, 3.22f, -31.04f), 0.18f, mAmberBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Amber_Arch_J0", new Vector3(-12.21f, 3.22f, -31.04f), 0.18f, mAmberBus, mGlass, destroyExistingImmediate);
+            CreateGlassConduit(root.transform, "Amber_Arch_ShiftZ", new Vector3(-12.21f, 3.22f, -31.04f), new Vector3(-12.21f, 3.22f, -29.48f), 0.18f, mAmberBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Amber_Arch_J1", new Vector3(-12.21f, 3.22f, -29.48f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
+            CreateGlassConduit(root.transform, "Amber_Arch_Span", new Vector3(-12.21f, 3.22f, -29.48f), new Vector3(-7.05f, 3.22f, -29.48f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Amber_Arch_J2", new Vector3(-7.05f, 3.22f, -29.48f), 0.20f, mAmberBus, mGlass, destroyExistingImmediate);
+            CreateGlassConduit(root.transform, "Amber_Arch_Drop", new Vector3(-7.05f, 3.22f, -29.48f), new Vector3(-7.05f, 0.98f, -29.48f), 0.18f, mAmberBus, mGlass, destroyExistingImmediate);
+            CreateGlassJoint(root.transform, "Amber_Arch_J3", new Vector3(-7.05f, 0.98f, -29.48f), 0.18f, mAmberBus, mGlass, destroyExistingImmediate);
 
             // --- PLANE 3: EAST WALL (Output Stabilizer, LEFT-TO-RIGHT when facing +X!) ---
             // Euler(0, -90, 0): local +X = North (Viewer LEFT), local -X = South (Viewer RIGHT), local +Z = West (into room)
@@ -361,22 +372,38 @@ namespace MicroRepair.VR
             // East Test Button (Viewer FAR RIGHT, local x = -1.80, recessed collar + ▶ icon)
             var eastBtn = CreateTestButton(east.transform, "East_Test_Button", new Vector3(-1.80f, 0.0f, 0.22f), Quaternion.Euler(90f, 0f, 0f), mGreenBtn, mSteel, destroyExistingImmediate);
 
-            // Non-crossing 90°-elbow conduits dropping North of the chest (Z > -34.65) and running strictly below lid hinge (Y=0.86)
-            CreateBeam(root.transform, "Chest_Amber_Z1", new Vector3(-7.05f, 0.98f, -33.20f), new Vector3(-7.05f, 0.98f, -33.85f), 0.08f, mAmberBus, destroyExistingImmediate);
-            CreateJoint(root.transform, "Chest_Amber_J0", new Vector3(-7.05f, 0.98f, -33.85f), 0.08f, mAmberBus, destroyExistingImmediate);
-            CreateBeam(root.transform, "Chest_Amber_Y", new Vector3(-7.05f, 0.98f, -33.85f), new Vector3(-7.05f, 0.36f, -33.85f), 0.08f, mAmberBus, destroyExistingImmediate);
-            CreateJoint(root.transform, "Chest_Amber_J1", new Vector3(-7.05f, 0.36f, -33.85f), 0.08f, mAmberBus, destroyExistingImmediate);
-            CreateBeam(root.transform, "Chest_Amber_Z2", new Vector3(-7.05f, 0.36f, -33.85f), new Vector3(-7.05f, 0.36f, -34.90f), 0.08f, mAmberBus, destroyExistingImmediate);
-            CreateJoint(root.transform, "Chest_Amber_J2", new Vector3(-7.05f, 0.36f, -34.90f), 0.08f, mAmberBus, destroyExistingImmediate);
-            CreateBeam(root.transform, "Chest_Amber_X", new Vector3(-7.05f, 0.36f, -34.90f), new Vector3(-7.17f, 0.36f, -34.90f), 0.08f, mAmberBus, destroyExistingImmediate);
+            // Non-crossing 90°-elbow busbars running along the South PSU wall straight into PSU_Shield_ElectroLock
+            // Blue busbar: (-7.05, 1.86, -33.20) -> -36.55 -> up 2.66 -> X=-10.12 -> down 1.50
+            CreateBeam(root.transform, "Lock_Blue_Z1", new Vector3(-7.05f, 1.86f, -33.20f), new Vector3(-7.05f, 1.86f, -36.55f), 0.08f, mBlueBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Blue_J0", new Vector3(-7.05f, 1.86f, -36.55f), 0.08f, mBlueBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Blue_Y1", new Vector3(-7.05f, 1.86f, -36.55f), new Vector3(-7.05f, 2.66f, -36.55f), 0.08f, mBlueBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Blue_J1", new Vector3(-7.05f, 2.66f, -36.55f), 0.08f, mBlueBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Blue_X", new Vector3(-7.05f, 2.66f, -36.55f), new Vector3(-10.12f, 2.66f, -36.55f), 0.08f, mBlueBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Blue_J2", new Vector3(-10.12f, 2.66f, -36.55f), 0.08f, mBlueBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Blue_Y2", new Vector3(-10.12f, 2.66f, -36.55f), new Vector3(-10.12f, 1.50f, -36.55f), 0.08f, mBlueBus, destroyExistingImmediate);
 
-            CreateBeam(root.transform, "Chest_Blue_Z1", new Vector3(-7.05f, 1.86f, -33.20f), new Vector3(-7.05f, 1.86f, -34.25f), 0.08f, mBlueBus, destroyExistingImmediate);
-            CreateJoint(root.transform, "Chest_Blue_J0", new Vector3(-7.05f, 1.86f, -34.25f), 0.08f, mBlueBus, destroyExistingImmediate);
-            CreateBeam(root.transform, "Chest_Blue_Y", new Vector3(-7.05f, 1.86f, -34.25f), new Vector3(-7.05f, 0.56f, -34.25f), 0.08f, mBlueBus, destroyExistingImmediate);
-            CreateJoint(root.transform, "Chest_Blue_J1", new Vector3(-7.05f, 0.56f, -34.25f), 0.08f, mBlueBus, destroyExistingImmediate);
-            CreateBeam(root.transform, "Chest_Blue_Z2", new Vector3(-7.05f, 0.56f, -34.25f), new Vector3(-7.05f, 0.56f, -35.55f), 0.08f, mBlueBus, destroyExistingImmediate);
-            CreateJoint(root.transform, "Chest_Blue_J2", new Vector3(-7.05f, 0.56f, -35.55f), 0.08f, mBlueBus, destroyExistingImmediate);
-            CreateBeam(root.transform, "Chest_Blue_X", new Vector3(-7.05f, 0.56f, -35.55f), new Vector3(-7.17f, 0.56f, -35.55f), 0.08f, mBlueBus, destroyExistingImmediate);
+            // Amber busbar: (-7.05, 0.98, -33.20) -> -36.35 -> up 2.46 -> X=-9.92 -> down 1.20 -> X=-10.12
+            CreateBeam(root.transform, "Lock_Amber_Z1", new Vector3(-7.05f, 0.98f, -33.20f), new Vector3(-7.05f, 0.98f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Amber_J0", new Vector3(-7.05f, 0.98f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Amber_Y1", new Vector3(-7.05f, 0.98f, -36.35f), new Vector3(-7.05f, 2.46f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Amber_J1", new Vector3(-7.05f, 2.46f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Amber_X1", new Vector3(-7.05f, 2.46f, -36.35f), new Vector3(-9.92f, 2.46f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Amber_J2", new Vector3(-9.92f, 2.46f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Amber_Y2", new Vector3(-9.92f, 2.46f, -36.35f), new Vector3(-9.92f, 1.20f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Amber_J3", new Vector3(-9.92f, 1.20f, -36.35f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Amber_Z2", new Vector3(-9.92f, 1.20f, -36.35f), new Vector3(-9.92f, 1.20f, -36.55f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateJoint(root.transform, "Lock_Amber_J4", new Vector3(-9.92f, 1.20f, -36.55f), 0.08f, mAmberBus, destroyExistingImmediate);
+            CreateBeam(root.transform, "Lock_Amber_X2", new Vector3(-9.92f, 1.20f, -36.55f), new Vector3(-10.12f, 1.20f, -36.55f), 0.08f, mAmberBus, destroyExistingImmediate);
+
+            // Electromagnetic lock housing on right frame edge of PSU_Fuse_Shield_Door
+            var electroLockGo = new GameObject(ElectroLockName);
+            electroLockGo.transform.SetParent(root.transform, false);
+            electroLockGo.transform.position = new Vector3(-10.16f, 1.35f, -36.58f);
+            CreateBox(electroLockGo.transform, "Lock_Body", Vector3.zero, new Vector3(0.28f, 0.56f, 0.24f), mSteel, true, destroyExistingImmediate);
+            var boltTr = CreateBox(electroLockGo.transform, "Lock_Bolt", new Vector3(-0.20f, 0f, -0.02f), new Vector3(0.28f, 0.14f, 0.10f), mSilver, false, destroyExistingImmediate).transform;
+            var electroLockLedMat = MakeMat("Mat_ElectroLock_LED", new Color(0.95f, 0.24f, 0.18f), 0.10f, 0.28f, new Color(0.95f, 0.24f, 0.18f) * 1.1f);
+            var electroLockLed = CreateCyl(electroLockGo.transform, "Lock_LED", new Vector3(0f, 0.14f, 0.13f), new Vector3(0.11f, 0.03f, 0.11f), electroLockLedMat, false, destroyExistingImmediate).GetComponent<Renderer>();
+            electroLockLed.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
 
             // Pulse Orbs & Waypoint Transforms matching exact new 90° conduits
             var mainPts = new[]
@@ -394,21 +421,20 @@ namespace MicroRepair.VR
             var bluePts = new[]
             {
                 MakeWp(root.transform, "WP_B0", new Vector3(-12.21f, 1.56f, -30.68f)),
-                MakeWp(root.transform, "WP_B1", new Vector3(-12.21f, 3.55f, -30.68f)),
-                MakeWp(root.transform, "WP_B2", new Vector3(-12.21f, 3.55f, -29.30f)),
-                MakeWp(root.transform, "WP_B3", new Vector3(-7.05f, 3.55f, -29.30f)),
-                MakeWp(root.transform, "WP_B4", new Vector3(-7.05f, 1.86f, -29.30f)),
+                MakeWp(root.transform, "WP_B1", new Vector3(-12.21f, 3.65f, -30.68f)),
+                MakeWp(root.transform, "WP_B2", new Vector3(-12.21f, 3.65f, -29.15f)),
+                MakeWp(root.transform, "WP_B3", new Vector3(-7.05f, 3.65f, -29.15f)),
+                MakeWp(root.transform, "WP_B4", new Vector3(-7.05f, 1.86f, -29.15f)),
                 MakeWp(root.transform, "WP_B5", new Vector3(-7.05f, 1.86f, -32.25f))
             };
             var amberPts = new[]
             {
-                MakeWp(root.transform, "WP_A0", new Vector3(-12.21f, 1.08f, -31.04f)),
-                MakeWp(root.transform, "WP_A1", new Vector3(-12.21f, 0.18f, -31.04f)),
-                MakeWp(root.transform, "WP_A2", new Vector3(-9.50f, 0.18f, -31.04f)),
-                MakeWp(root.transform, "WP_A3", new Vector3(-9.50f, 0.18f, -29.30f)),
-                MakeWp(root.transform, "WP_A4", new Vector3(-7.05f, 0.18f, -29.30f)),
-                MakeWp(root.transform, "WP_A5", new Vector3(-7.05f, 0.98f, -29.30f)),
-                MakeWp(root.transform, "WP_A6", new Vector3(-7.05f, 0.98f, -32.25f))
+                MakeWp(root.transform, "WP_A0", new Vector3(-12.21f, 1.18f, -31.04f)),
+                MakeWp(root.transform, "WP_A1", new Vector3(-12.21f, 3.22f, -31.04f)),
+                MakeWp(root.transform, "WP_A2", new Vector3(-12.21f, 3.22f, -29.48f)),
+                MakeWp(root.transform, "WP_A3", new Vector3(-7.05f, 3.22f, -29.48f)),
+                MakeWp(root.transform, "WP_A4", new Vector3(-7.05f, 0.98f, -29.48f)),
+                MakeWp(root.transform, "WP_A5", new Vector3(-7.05f, 0.98f, -32.25f))
             };
 
             var orbMain = CreateSphere(root.transform, "PulseOrb_Main", mainPts[0].position, Vector3.one * 0.24f, mOrbMain, destroyExistingImmediate).transform;
@@ -423,8 +449,42 @@ namespace MicroRepair.VR
                 mainPts, bluePts, amberPts, orbMain, orbBlue, orbAmber,
                 cap1VBars, rmVBars, laTgtBars, laMeasBars, lbTgtBars, lbMeasBars,
                 cap1Rip, rmRip, laTgtRip, laMeasRip, lbTgtRip, lbMeasRip,
-                laRing, lbRing, failSparks, new[] { centerBtn.transform, eastBtn.transform }, null);
-            puzzle.ConfigureChest(chestLidPivot, chestOpenEuler, chestBlocker, unlockOnSolve, lockLed);
+                laRing, lbRing, failSparks, new[] { eastBtn.transform }, null);
+            puzzle.ConfigureChest(null, Vector3.zero, null, new Grabbable[0], electroLockLed);
+
+            VRScrewPanel shieldPanel = null;
+            VRHingedDoor shieldHinged = null;
+            var shieldDoorGo = GameObject.Find("PSU_Fuse_Shield_Door");
+            if (shieldDoorGo != null)
+            {
+                shieldPanel = shieldDoorGo.GetComponent<VRScrewPanel>();
+                shieldHinged = shieldDoorGo.GetComponent<VRHingedDoor>();
+                if (shieldHinged != null)
+                {
+                    var prevHandle = shieldDoorGo.transform.Find("Shield_Pull_Handle");
+                    if (prevHandle != null) DestroyObj(prevHandle.gameObject, destroyExistingImmediate);
+
+                    var handleRoot = new GameObject("Shield_Pull_Handle");
+                    handleRoot.transform.SetParent(shieldDoorGo.transform, false);
+                    handleRoot.transform.localPosition = new Vector3(3.82f, 0.0f, 0.08f);
+                    var gripBar = CreateBox(handleRoot.transform, "Handle_Bar", new Vector3(0f, 0f, 0.16f), new Vector3(0.08f, 0.62f, 0.08f), mCopper, false, destroyExistingImmediate).GetComponent<Renderer>();
+                    CreateBox(handleRoot.transform, "Handle_Post_T", new Vector3(0f, 0.25f, 0.08f), new Vector3(0.06f, 0.07f, 0.16f), mSteel, false, destroyExistingImmediate);
+                    CreateBox(handleRoot.transform, "Handle_Post_B", new Vector3(0f, -0.25f, 0.08f), new Vector3(0.06f, 0.07f, 0.16f), mSteel, false, destroyExistingImmediate);
+                    var hTrig = handleRoot.AddComponent<BoxCollider>();
+                    hTrig.isTrigger = true;
+                    hTrig.center = new Vector3(0f, 0f, 0.16f);
+                    hTrig.size = new Vector3(0.42f, 0.76f, 0.42f);
+
+                    shieldHinged.SetUnlockKickSpeed(-18f);
+                    shieldHinged.ConfigureHandle(handleRoot.transform, gripBar, 0.42f);
+                }
+            }
+            if (shieldPanel == null && mgr.PsuQuestManager != null) shieldPanel = mgr.PsuQuestManager.FuseShieldPanel;
+            if (shieldPanel != null)
+            {
+                shieldPanel.ConfigureElectroLock(true, electroLockLed, boltTr, new Vector3(0.26f, 0f, 0f));
+                puzzle.ConfigureElectroLock(shieldPanel, electroLockLed);
+            }
             if (Application.isPlaying)
             {
                 puzzle.ApplySeed(UnityEngine.Random.Range(0, VRPsuStabilizerPuzzle.Seeds.Length), shuffleTray: true);
@@ -472,14 +532,77 @@ namespace MicroRepair.VR
             // ============================================================
             var fingerMeter = mgr.GetComponent<VRFingerMultimeter>();
             if (fingerMeter == null) fingerMeter = mgr.gameObject.AddComponent<VRFingerMultimeter>();
+            fingerMeter.ApplyVrProbeTuning();
             fingerMeter.RefreshTargets();
+
+            // Apply updated VR ergonomics to Pomogator and Capacitor repair station
+            if (pomogator != null) pomogator.ApplyVrErgonomics();
+            var capStationErg = UnityEngine.Object.FindFirstObjectByType<VRCapacitorRepairStation>(FindObjectsInactive.Include);
+            if (capStationErg != null) capStationErg.ApplyVrPlacementTolerances();
 
             var cleanupMgr = mgr.GetComponent<VRPostRepairCleanupManager>();
             if (cleanupMgr == null) cleanupMgr = mgr.gameObject.AddComponent<VRPostRepairCleanupManager>();
             mgr.SetCleanupManager(cleanupMgr);
 
-            // Register initial broken capacitor so it can be disposed via Reverse Teleport Portal
+            // ============================================================
+            // 4. SHARED ZIP SUPPLY CONTAINER (WORKSHOP -> GIANT PC -> PSU DOCK)
+            // ============================================================
+            var mLatchOrange = MakeMat("Mat_Supply_LatchOrange", new Color(0.95f, 0.46f, 0.10f), 0.22f, 0.30f);
+            var mLatchLed = MakeMat("Mat_Supply_LatchLED", new Color(1.00f, 0.62f, 0.12f), 0.10f, 0.30f, new Color(1.00f, 0.62f, 0.12f) * 1.1f);
+            var mDockCyan = MakeMat("Mat_Supply_DockCyan", new Color(0.18f, 0.86f, 1.0f), 0.15f, 0.28f, new Color(0.18f, 0.86f, 1.0f) * 1.1f);
+            var mLidGlass = MakeGlassMat("Mat_Supply_LidGlass", new Color(0.70f, 0.86f, 0.96f, 0.24f));
+
+            // 4A. Workshop 1:1 Macro_Supply_Container + Open PC Drop Zone
+            Transform wsParent = workshop != null ? workshop.transform : null;
+            var macroBox = BuildMacroSupplyContainer(wsParent, mSteel, mLatchOrange, mLidGlass, mResMats, mCapMats, mSilver, destroyExistingImmediate);
+
+            var dropZoneGo = new GameObject(OpenPcDropZoneName);
+            if (wsParent != null)
+            {
+                dropZoneGo.transform.SetParent(wsParent, false);
+                dropZoneGo.transform.localPosition = new Vector3(-0.235f, 0.985f, 0.148f);
+            }
+            else
+            {
+                dropZoneGo.transform.position = new Vector3(149.765f, 0.985f, 0.148f);
+            }
+            var dropGlow = BuildCapsuleDockGlow(dropZoneGo.transform, "Open_PC_Drop_Glow", mDockCyan, destroyExistingImmediate);
+            dropGlow.SetActive(false);
+            var macroDropVfx = CreateSparks(dropZoneGo.transform, "Macro_Supply_Drop_VFX", dropZoneGo.transform.position, new Color(0.22f, 0.88f, 1.0f));
+
+            // 4B. PSU Zip Dock on central island parts tray
+            var psuDock = new GameObject(PsuZipDockName);
+            psuDock.transform.SetParent(center.transform, false);
+            psuDock.transform.localPosition = new Vector3(-0.22f, 1.00f, 0.46f);
+            var dockRingGo = BuildFrameGlow(psuDock.transform, "Dock_Ring_Frame", 1.72f, 0.72f, 0.045f, mDockCyan, destroyExistingImmediate);
+            var dockRingRend = dockRingGo.GetComponentInChildren<Renderer>(true);
+            CreateBadgeWorld(psuDock.transform, "Dock_Arrow", "⬇", new Vector3(0f, 0.34f, 0f), Quaternion.Euler(0f, 180f, 0f), 46, new Color(0.28f, 0.90f, 1.0f));
+            var dockVfx = CreateSparks(psuDock.transform, "PSU_Zip_Dock_VFX", psuDock.transform.position + Vector3.up * 0.15f, new Color(0.20f, 0.90f, 1.0f));
+
+            // 4C. Compact PSU Supply Pack (carried from Giant Container -> PSU Dock)
+            var psuPack = BuildPsuSupplyPack(expRoot != null ? expRoot.transform : null, mSteel, mLatchOrange, mGlass, mResMats[0], mCapMats[0], mSilver, destroyExistingImmediate);
+
+            // 4D. Giant Supply Container inside PC with 2 animated snap-latches
             var capStation = UnityEngine.Object.FindFirstObjectByType<VRCapacitorRepairStation>(FindObjectsInactive.Include);
+            var spareCapGrab = capStation != null ? capStation.NewCapGrabbable : null;
+            var beaconFlag = UnityEngine.Object.FindFirstObjectByType<VRTeleportBeaconFlag>(FindObjectsInactive.Include);
+            var ramWinch = UnityEngine.Object.FindFirstObjectByType<VRRamWinch>(FindObjectsInactive.Include);
+            var urn = UnityEngine.Object.FindFirstObjectByType<VRTeleportUrn>(FindObjectsInactive.Include);
+            var spareFuses = (mgr.PsuQuestManager != null && mgr.PsuQuestManager.SpareFuses != null)
+                ? mgr.PsuQuestManager.SpareFuses
+                : new VRFuseItem[0];
+
+            var giantCtrl = BuildGiantSupplyContainer(
+                mSteel, mPanel, mLatchOrange, mLatchLed, mLidGlass,
+                spareCapGrab, beaconFlag, psuPack, psuDock.transform, dockRingRend, dockVfx,
+                puzzle, spareFuses, ramWinch, destroyExistingImmediate);
+
+            var supplyMgr = mgr.GetComponent<VRSupplyDropManager>();
+            if (supplyMgr == null) supplyMgr = mgr.gameObject.AddComponent<VRSupplyDropManager>();
+            supplyMgr.Configure(macroBox, dropZoneGo.transform, dropGlow, urn, macroDropVfx, giantCtrl);
+            mgr.SetSupplyDropManager(supplyMgr);
+
+            // Register initial broken capacitor so it can be disposed via Reverse Teleport Portal
             if (capStation != null && capStation.BrokenCapGrabbable != null)
             {
                 cleanupMgr.RegisterDisposable(capStation.BrokenCapGrabbable.gameObject, DisposableCategory.OldCapacitor, "старый конденсатор");
@@ -487,6 +610,7 @@ namespace MicroRepair.VR
 
             // Add new removable/disposable names to waist holsters so players can carry them comfortably
             AddToHolsters(
+                PsuSupplyPackName,
                 "VR_Collapsed_Winch_Pack",
                 "Broken_Capacitor",
                 "Broken_Capacitor_Blown",
@@ -504,12 +628,22 @@ namespace MicroRepair.VR
                 UnityEditor.EditorUtility.SetDirty(mgr);
                 if (mgr.PsuQuestManager != null) UnityEditor.EditorUtility.SetDirty(mgr.PsuQuestManager);
                 if (pomogator != null) UnityEditor.EditorUtility.SetDirty(pomogator);
+                if (fingerMeter != null) UnityEditor.EditorUtility.SetDirty(fingerMeter);
+                if (capStation != null) UnityEditor.EditorUtility.SetDirty(capStation);
                 if (legacyPuzzle != null) UnityEditor.EditorUtility.SetDirty(legacyPuzzle.gameObject);
+                if (shieldPanel != null) UnityEditor.EditorUtility.SetDirty(shieldPanel);
+                if (shieldHinged != null) UnityEditor.EditorUtility.SetDirty(shieldHinged);
+                if (shieldDoorGo != null) UnityEditor.EditorUtility.SetDirty(shieldDoorGo);
                 if (capStation != null && capStation.BrokenCapGrabbable != null) UnityEditor.EditorUtility.SetDirty(capStation.BrokenCapGrabbable.gameObject);
                 if (safetyRespawn != null) UnityEditor.EditorUtility.SetDirty(safetyRespawn);
                 UnityEditor.EditorUtility.SetDirty(root);
                 UnityEditor.EditorUtility.SetDirty(portalGo);
                 UnityEditor.EditorUtility.SetDirty(trashTray);
+                if (macroBox != null) UnityEditor.EditorUtility.SetDirty(macroBox.gameObject);
+                if (dropZoneGo != null) UnityEditor.EditorUtility.SetDirty(dropZoneGo);
+                if (giantCtrl != null) UnityEditor.EditorUtility.SetDirty(giantCtrl.gameObject);
+                if (psuPack != null) UnityEditor.EditorUtility.SetDirty(psuPack.gameObject);
+                UnityEditor.EditorUtility.SetDirty(supplyMgr);
                 UnityEditor.AssetDatabase.SaveAssets();
                 UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(mgr.gameObject.scene);
             }
@@ -1164,6 +1298,286 @@ namespace MicroRepair.VR
             }
         }
 #endif
+
+        private static void ReparentToolPreservingWorldPose(string toolName, Transform newParent)
+        {
+            var go = GameObject.Find(toolName);
+            if (go == null)
+            {
+                var all = Resources.FindObjectsOfTypeAll<GameObject>();
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (all[i] != null && all[i].scene.IsValid() && all[i].name == toolName)
+                    {
+                        go = all[i];
+                        break;
+                    }
+                }
+            }
+            if (go == null) return;
+            if (go.transform.parent != newParent)
+            {
+                go.transform.SetParent(newParent, true);
+                var g = go.GetComponent<Grabbable>();
+                if (g != null) g.UpdateOriginalParent(newParent);
+            }
+        }
+
+        private static GameObject BuildFrameGlow(Transform parent, string name, float widthX, float depthZ, float thick, Material mat, bool destroyImmediate)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = Vector3.zero;
+            float hx = widthX * 0.5f;
+            float hz = depthZ * 0.5f;
+            CreateBox(root.transform, "Rim_F", new Vector3(0f, 0f, -hz), new Vector3(widthX + thick, thick, thick), mat, false, destroyImmediate);
+            CreateBox(root.transform, "Rim_B", new Vector3(0f, 0f, hz), new Vector3(widthX + thick, thick, thick), mat, false, destroyImmediate);
+            CreateBox(root.transform, "Rim_L", new Vector3(-hx, 0f, 0f), new Vector3(thick, thick, depthZ), mat, false, destroyImmediate);
+            CreateBox(root.transform, "Rim_R", new Vector3(hx, 0f, 0f), new Vector3(thick, thick, depthZ), mat, false, destroyImmediate);
+            return root;
+        }
+
+        private static GameObject BuildCapsuleDockGlow(Transform parent, string name, Material mat, bool destroyImmediate)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = Vector3.zero;
+            // Bright base landing ring + translucent vertical capsule ghost silhouette (scaled down to match compact capsule)
+            CreateCyl(root.transform, "Dock_Base_Ring", new Vector3(0f, -0.031f, 0f), new Vector3(0.050f, 0.003f, 0.050f), mat, false, destroyImmediate);
+            CreateCyl(root.transform, "Dock_Ghost_Body", new Vector3(0f, 0.001f, 0f), new Vector3(0.041f, 0.034f, 0.041f), mat, false, destroyImmediate);
+            return root;
+        }
+
+        private static Grabbable BuildMacroSupplyContainer(
+            Transform parent, Material steelMat, Material accentMat, Material glassMat,
+            Material[] resMats, Material[] capMats, Material silverMat, bool destroyImmediate)
+        {
+            var go = new GameObject(MacroSupplyName);
+            if (parent != null)
+            {
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = new Vector3(-0.22f, 0.977f, 0.50f);
+            }
+            else
+            {
+                go.transform.position = new Vector3(149.78f, 0.977f, 0.50f);
+            }
+            int grabLayer = LayerMask.NameToLayer("Grabbable");
+            if (grabLayer >= 0) go.layer = grabLayer;
+
+            // Compact vertical 1:1 capsule (Ø 0.039m × H 0.069m) matching Giant_Supply_Container inside PC
+            CreateCyl(go.transform, "Base_Cap", new Vector3(0f, -0.029f, 0f), new Vector3(0.039f, 0.0065f, 0.039f), steelMat, false, destroyImmediate);
+            CreateCyl(go.transform, "Top_Cap", new Vector3(0f, 0.029f, 0f), new Vector3(0.039f, 0.0065f, 0.039f), steelMat, false, destroyImmediate);
+            CreateCyl(go.transform, "Accent_Ring_B", new Vector3(0f, -0.023f, 0f), new Vector3(0.041f, 0.0022f, 0.041f), accentMat, false, destroyImmediate);
+            CreateCyl(go.transform, "Accent_Ring_T", new Vector3(0f, 0.023f, 0f), new Vector3(0.041f, 0.0022f, 0.041f), accentMat, false, destroyImmediate);
+            CreateCyl(go.transform, "Back_Shell", new Vector3(0.0086f, 0f, 0f), new Vector3(0.033f, 0.026f, 0.0345f), steelMat, false, destroyImmediate);
+            CreateCyl(go.transform, "Clear_Window", new Vector3(-0.0029f, 0f, 0f), new Vector3(0.036f, 0.0245f, 0.036f), glassMat, false, destroyImmediate);
+            CreateBox(go.transform, "Top_Handle", new Vector3(0f, 0.038f, 0f), new Vector3(0.0072f, 0.0072f, 0.020f), accentMat, false, destroyImmediate);
+            // 2 tiny orange latches along right edge of front window (-X faces Big Human)
+            CreateBox(go.transform, "Mini_Latch_T", new Vector3(-0.017f, 0.0115f, -0.012f), new Vector3(0.0058f, 0.010f, 0.0058f), accentMat, false, destroyImmediate);
+            CreateBox(go.transform, "Mini_Latch_B", new Vector3(-0.017f, -0.010f, -0.012f), new Vector3(0.0058f, 0.010f, 0.0058f), accentMat, false, destroyImmediate);
+            // Mini stacked cargo visible through window
+            CreateCyl(go.transform, "Deco_Cap", new Vector3(-0.0043f, -0.011f, 0f), new Vector3(0.017f, 0.010f, 0.017f), capMats[0], false, destroyImmediate);
+            CreateBox(go.transform, "Deco_Pack", new Vector3(-0.0043f, 0.0115f, 0f), new Vector3(0.016f, 0.010f, 0.016f), accentMat, false, destroyImmediate);
+
+            var col = go.AddComponent<BoxCollider>();
+            col.size = new Vector3(0.045f, 0.073f, 0.045f);
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = 0.28f;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            rb.useGravity = true;
+            rb.isKinematic = false;
+
+            var grab = go.AddComponent<Grabbable>();
+            grab.GrabButton = GrabButton.Grip;
+            grab.Grabtype = HoldType.HoldDown;
+            grab.GrabPhysics = GrabPhysics.Kinematic;
+            grab.ParentToHands = false;
+            grab.GrabMechanic = GrabType.Precise;
+            grab.RemoteGrabbable = true;
+            grab.RemoteGrabDistance = 1.6f;
+            grab.CanBeSnappedToSnapZone = false;
+            grab.ForceDisableKinematicOnDrop = true;
+            return grab;
+        }
+
+        private static Grabbable BuildPsuSupplyPack(
+            Transform parent, Material steelMat, Material accentMat, Material glassMat,
+            Material resMat, Material capMat, Material silverMat, bool destroyImmediate)
+        {
+            var go = new GameObject(PsuSupplyPackName);
+            go.transform.SetParent(parent, false);
+            go.transform.position = new Vector3(-2.45f, 0.32f, -19.20f);
+            int grabLayer = LayerMask.NameToLayer("Grabbable");
+            if (grabLayer >= 0) go.layer = grabLayer;
+
+            CreateBox(go.transform, "Pack_Base", new Vector3(0f, -0.02f, 0f), new Vector3(0.44f, 0.16f, 0.30f), steelMat, false, destroyImmediate);
+            CreateBox(go.transform, "Pack_Rim", new Vector3(0f, 0.065f, 0f), new Vector3(0.46f, 0.025f, 0.32f), accentMat, false, destroyImmediate);
+            CreateBox(go.transform, "Pack_Glass", new Vector3(0f, 0.085f, 0f), new Vector3(0.40f, 0.03f, 0.26f), glassMat, false, destroyImmediate);
+            CreateBox(go.transform, "Pack_Handle", new Vector3(0f, 0.125f, 0f), new Vector3(0.22f, 0.028f, 0.045f), accentMat, false, destroyImmediate);
+            // Visible decorative mini parts inside
+            CreateCyl(go.transform, "Mini_Res", new Vector3(-0.10f, 0.068f, -0.05f), new Vector3(0.055f, 0.065f, 0.055f), resMat, false, destroyImmediate).transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            CreateCyl(go.transform, "Mini_Cap", new Vector3(0.10f, 0.068f, -0.04f), new Vector3(0.07f, 0.035f, 0.07f), capMat, false, destroyImmediate);
+            CreateCyl(go.transform, "Mini_Fuse", new Vector3(0f, 0.068f, 0.06f), new Vector3(0.045f, 0.095f, 0.045f), silverMat, false, destroyImmediate).transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+
+            var col = go.AddComponent<BoxCollider>();
+            col.size = new Vector3(0.46f, 0.23f, 0.32f);
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = 0.28f;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            rb.useGravity = true;
+            rb.isKinematic = false;
+
+            var grab = go.AddComponent<Grabbable>();
+            grab.GrabButton = GrabButton.Grip;
+            grab.Grabtype = HoldType.HoldDown;
+            grab.GrabPhysics = GrabPhysics.Kinematic;
+            grab.ParentToHands = false;
+            grab.GrabMechanic = GrabType.Precise;
+            grab.RemoteGrabbable = true;
+            grab.RemoteGrabDistance = 1.6f;
+            grab.CanBeSnappedToSnapZone = true;
+            grab.ForceDisableKinematicOnDrop = true;
+            return grab;
+        }
+
+        private static VRSupplyContainerController BuildGiantSupplyContainer(
+            Material steelMat, Material panelMat, Material latchMat, Material ledMat, Material glassMat,
+            Grabbable spareCap, VRTeleportBeaconFlag beaconFlag, Grabbable psuPack,
+            Transform psuDock, Renderer psuDockRing, ParticleSystem psuDockVfx,
+            VRPsuStabilizerPuzzle stabilizer, VRFuseItem[] spareFuses, VRRamWinch ramWinch,
+            bool destroyImmediate)
+        {
+            var root = new GameObject(GiantSupplyName);
+            root.transform.position = new Vector3(0.35f, 0.04f, -19.60f);
+            root.transform.rotation = Quaternion.Euler(0f, 18f, 0f); // Open front (-Z) faces Small_Spawn_Point (-1.5, -22.0)
+
+            // Vertical ZIP Capsule (Ø 1.92m × H 2.02m): open front shelving right at waist & chest height!
+            const float radius = 0.96f;
+            const float height = 2.02f;
+
+            CreateCyl(root.transform, "Base_Disc", new Vector3(0f, 0.07f, 0f), new Vector3(radius * 2.04f, 0.07f, radius * 2.04f), steelMat, true, destroyImmediate);
+            CreateCyl(root.transform, "Base_Rim", new Vector3(0f, 0.145f, 0f), new Vector3(radius * 2.08f, 0.02f, radius * 2.08f), latchMat, false, destroyImmediate);
+            CreateCyl(root.transform, "Top_Cap", new Vector3(0f, height - 0.07f, 0f), new Vector3(radius * 2.04f, 0.07f, radius * 2.04f), steelMat, true, destroyImmediate);
+            CreateCyl(root.transform, "Top_Rim", new Vector3(0f, height - 0.145f, 0f), new Vector3(radius * 2.08f, 0.02f, radius * 2.08f), latchMat, false, destroyImmediate);
+
+            // Semicircular rear shell (7 vertical steel panels, leaves front 160° completely open!)
+            for (int i = 0; i < 7; i++)
+            {
+                float angDeg = -96f + i * 32f; // 0° = straight +Z (back)
+                float rad = angDeg * Mathf.Deg2Rad;
+                Vector3 pos = new Vector3(Mathf.Sin(rad) * (radius - 0.02f), height * 0.5f, Mathf.Cos(rad) * (radius - 0.02f));
+                var seg = CreateBox(root.transform, $"Back_Wall_{i}", pos, new Vector3(0.56f, height - 0.18f, 0.07f), steelMat, true, destroyImmediate);
+                seg.transform.localRotation = Quaternion.Euler(0f, angDeg, 0f);
+            }
+            // Front left & right structural corner posts framing the wide open doorway
+            CreateBox(root.transform, "Post_Left", new Vector3(-0.88f, height * 0.5f, -0.38f), new Vector3(0.10f, height - 0.16f, 0.10f), steelMat, true, destroyImmediate);
+            CreateBox(root.transform, "Post_Right", new Vector3(0.88f, height * 0.5f, -0.38f), new Vector3(0.10f, height - 0.16f, 0.10f), steelMat, true, destroyImmediate);
+
+            // Lower shelf low cradles for VR_Spare_Capacitor (NO front wall blocking hands, decorative non-blocking)
+            CreateBox(root.transform, "Cap_Cradle_L", new Vector3(-0.56f, 0.19f, -0.04f), new Vector3(0.08f, 0.10f, 0.90f), panelMat, false, destroyImmediate);
+            CreateBox(root.transform, "Cap_Cradle_R", new Vector3(0.56f, 0.19f, -0.04f), new Vector3(0.08f, 0.10f, 0.90f), panelMat, false, destroyImmediate);
+
+            // Upper chest-height open shelf for VR_PSU_Supply_Pack
+            CreateBox(root.transform, "Upper_Shelf", new Vector3(-0.08f, 1.27f, 0.14f), new Vector3(1.36f, 0.06f, 0.92f), panelMat, true, destroyImmediate);
+            CreateBox(root.transform, "Upper_Shelf_Lip", new Vector3(-0.08f, 1.27f, -0.32f), new Vector3(1.36f, 0.065f, 0.03f), latchMat, false, destroyImmediate);
+
+            // Right vertical clip bracket for Beacon Flag (sealed orders)
+            CreateBox(root.transform, "Flag_Clip", new Vector3(0.72f, 0.85f, -0.05f), new Vector3(0.14f, 0.08f, 0.14f), latchMat, false, destroyImmediate);
+
+            // Hinged swinging curved transparent front door (Lid_Pivot on left post, swings outward around Y!)
+            var lidPivot = new GameObject("Lid_Pivot").transform;
+            lidPivot.SetParent(root.transform, false);
+            lidPivot.localPosition = new Vector3(-0.88f, 0f, -0.40f);
+            // 3 faceted clear curved panels spanning from left post to right post
+            float doorH = height - 0.30f;
+            float doorY = height * 0.5f;
+            var d0 = CreateBox(lidPivot, "Door_Glass_0", new Vector3(0.28f, doorY, -0.22f), new Vector3(0.64f, doorH, 0.035f), glassMat, false, destroyImmediate);
+            d0.transform.localRotation = Quaternion.Euler(0f, 34f, 0f);
+            var d1 = CreateBox(lidPivot, "Door_Glass_1", new Vector3(0.88f, doorY, -0.40f), new Vector3(0.72f, doorH, 0.035f), glassMat, true, destroyImmediate);
+            var d1Col = d1.GetComponent<Collider>();
+            if (d1Col != null) d1Col.isTrigger = true;
+            var d2 = CreateBox(lidPivot, "Door_Glass_2", new Vector3(1.48f, doorY, -0.22f), new Vector3(0.64f, doorH, 0.035f), glassMat, false, destroyImmediate);
+            d2.transform.localRotation = Quaternion.Euler(0f, -34f, 0f);
+            // Frame rails & shop-style U-shaped pull handle on right edge of door (no latch mechanism, just pull!)
+            CreateBox(lidPivot, "Door_Top_Bar", new Vector3(0.88f, height - 0.16f, -0.40f), new Vector3(1.76f, 0.05f, 0.06f), steelMat, false, destroyImmediate);
+            CreateBox(lidPivot, "Door_Bot_Bar", new Vector3(0.88f, 0.16f, -0.40f), new Vector3(1.76f, 0.05f, 0.06f), steelMat, false, destroyImmediate);
+
+            var doorHandleGo = new GameObject("Door_Handle");
+            doorHandleGo.transform.SetParent(lidPivot, false);
+            doorHandleGo.transform.localPosition = new Vector3(1.62f, 1.15f, -0.32f);
+            var doorHandleRend = CreateBox(doorHandleGo.transform, "Handle_Bar", new Vector3(0f, 0f, -0.12f), new Vector3(0.055f, 0.52f, 0.055f), latchMat, false, destroyImmediate).GetComponent<Renderer>();
+            CreateBox(doorHandleGo.transform, "Handle_Post_T", new Vector3(0f, 0.22f, -0.05f), new Vector3(0.045f, 0.05f, 0.14f), steelMat, false, destroyImmediate);
+            CreateBox(doorHandleGo.transform, "Handle_Post_B", new Vector3(0f, -0.22f, -0.05f), new Vector3(0.045f, 0.05f, 0.14f), steelMat, false, destroyImmediate);
+            var doorHandleTrig = doorHandleGo.AddComponent<BoxCollider>();
+            doorHandleTrig.isTrigger = true;
+            doorHandleTrig.center = new Vector3(0f, 0f, -0.10f);
+            doorHandleTrig.size = new Vector3(0.36f, 0.64f, 0.36f);
+
+            var hingedDoor = root.AddComponent<VRHingedDoor>();
+            hingedDoor.Configure(lidPivot, 0f, 118f, 1.76f, height - 0.24f, 0.04f, 18f, locked: true);
+            hingedDoor.ConfigureHandle(doorHandleGo.transform, doorHandleRend, 0.38f);
+
+            var lidBlockerGo = new GameObject("Lid_Blocker_Col");
+            lidBlockerGo.transform.SetParent(root.transform, false);
+            lidBlockerGo.transform.localPosition = new Vector3(0f, height * 0.5f, -0.84f);
+            var lidBlocker = lidBlockerGo.AddComponent<BoxCollider>();
+            lidBlocker.size = new Vector3(1.80f, height - 0.24f, 0.12f);
+
+            // Waist & chest-height open cargo mount points facing straight out at the player
+            var capMount = MakeLocalWp(root.transform, "Cap_Mount", new Vector3(-0.255f, 0.67f, -0.06f));
+            capMount.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            var packMount = MakeLocalWp(root.transform, "PsuPack_Mount", new Vector3(0.0f, 1.425f, -0.10f));
+            var flagMount = MakeLocalWp(root.transform, "Flag_Mount", new Vector3(0.72f, 0.62f, -0.05f));
+
+            var openVfx = CreateSparks(root.transform, "Container_Open_VFX", root.transform.position + Vector3.up * 1.15f, new Color(1.0f, 0.72f, 0.22f));
+
+            var ctrl = root.AddComponent<VRSupplyContainerController>();
+            ctrl.SetOpenLidEuler(new Vector3(0f, 118f, 0f)); // swings outward-left around left hinge post!
+            ctrl.SetHingedDoor(hingedDoor);
+
+            // 2 physical snap-latches on right post at comfortable chest & waist height, flipping outward around Y
+            var latches = new VRSupplyLatch[2];
+            latches[0] = BuildLatch(root.transform, ctrl, 0, "Latch_Top", new Vector3(0.88f, 1.42f, -0.44f), steelMat, latchMat, ledMat, destroyImmediate, new Vector3(0f, -112f, 0f));
+            latches[1] = BuildLatch(root.transform, ctrl, 1, "Latch_Bottom", new Vector3(0.88f, 0.88f, -0.44f), steelMat, latchMat, ledMat, destroyImmediate, new Vector3(0f, -112f, 0f));
+
+            ctrl.Configure(
+                lidPivot, lidBlocker, latches, openVfx,
+                capMount, packMount, flagMount,
+                spareCap, beaconFlag, psuPack,
+                psuDock, psuDockRing, psuDockVfx,
+                stabilizer, spareFuses, ramWinch);
+            return ctrl;
+        }
+
+        private static VRSupplyLatch BuildLatch(
+            Transform parent, VRSupplyContainerController owner, int index, string name,
+            Vector3 localPos, Material steelMat, Material leverMat, Material ledMat, bool destroyImmediate,
+            Vector3? unlatchedEuler = null)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+
+            CreateBox(go.transform, "Base_Plate", new Vector3(0f, -0.02f, -0.025f), new Vector3(0.18f, 0.22f, 0.04f), steelMat, false, destroyImmediate);
+            var ledRend = CreateCyl(go.transform, "Latch_LED", new Vector3(0f, -0.10f, -0.055f), new Vector3(0.055f, 0.018f, 0.055f), ledMat, false, destroyImmediate).GetComponent<Renderer>();
+            ledRend.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            var leverPivot = new GameObject("Latch_Lever_Pivot").transform;
+            leverPivot.SetParent(go.transform, false);
+            leverPivot.localPosition = new Vector3(0.06f, 0.0f, -0.055f);
+            var leverRend = CreateBox(leverPivot, "Lever_Clasp", new Vector3(-0.075f, 0.0f, -0.025f), new Vector3(0.16f, 0.11f, 0.038f), leverMat, false, destroyImmediate).GetComponent<Renderer>();
+            CreateBox(leverPivot, "Lever_Lip", new Vector3(-0.15f, 0.0f, -0.05f), new Vector3(0.03f, 0.13f, 0.075f), leverMat, false, destroyImmediate);
+
+            var trig = go.AddComponent<BoxCollider>();
+            trig.isTrigger = true;
+            trig.center = new Vector3(-0.02f, 0f, -0.08f);
+            trig.size = new Vector3(0.28f, 0.30f, 0.28f);
+
+            var latch = go.AddComponent<VRSupplyLatch>();
+            latch.Configure(owner, index, leverPivot, leverRend, ledRend, unlatchedEuler);
+            return latch;
+        }
 
         private static void DisableByName(string name)
         {

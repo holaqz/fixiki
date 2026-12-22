@@ -20,8 +20,11 @@ namespace MicroRepair.VR
 
         [Header("Probe Tuning")]
         [SerializeField] private float probeHoldSeconds = 0.35f;
+        [SerializeField] private float botProbeHoldSeconds = 0.28f;
         [SerializeField] private float targetCooldownSeconds = 1.10f;
-        [SerializeField] private float vrProbeRayLength = 0.55f;
+        [SerializeField] private float vrProbeRayLength = 0.85f;
+        [SerializeField] private float vrBotRayLength = 1.85f;
+        [SerializeField] private float vrBotRayRadius = 0.16f;
         [SerializeField] private float vrTouchRadius = 0.08f;
         [SerializeField] private float pcProbeMaxDistance = 1.80f;
         [SerializeField] private float showDotNearDistance = 0.85f;
@@ -70,8 +73,17 @@ namespace MicroRepair.VR
         private Vector3 _flashB;
         private Color _flashColor = Color.cyan;
 
+        public void ApplyVrProbeTuning()
+        {
+            vrProbeRayLength = 0.85f;
+            vrBotRayLength = 1.85f;
+            vrBotRayRadius = 0.16f;
+            botProbeHoldSeconds = 0.28f;
+        }
+
         private void Start()
         {
+            if (vrProbeRayLength < 0.75f) ApplyVrProbeTuning();
             CreateVisuals();
             DiscoverHands();
             RefreshTargets();
@@ -204,6 +216,15 @@ namespace MicroRepair.VR
 
                 _chargeTimer += Time.deltaTime;
                 DrawCracklingArc(contactA, contactB, new Color(0.18f, 0.92f, 1f), 0.035f);
+                if (_pomogator != null)
+                {
+                    _pomogator.NotifyProbeCharging();
+                }
+
+                if (activeTarget is VRSaboteurBot activeBot)
+                {
+                    activeBot.NotifyBeingProbed();
+                }
 
                 if (Time.unscaledTime >= _nextPulseTime)
                 {
@@ -211,7 +232,8 @@ namespace MicroRepair.VR
                     VRHaptics.PulseBoth(0.18f, 0.16f, 0.04f);
                 }
 
-                if (_chargeTimer >= probeHoldSeconds)
+                float requiredHold = activeTarget is VRSaboteurBot ? botProbeHoldSeconds : probeHoldSeconds;
+                if (_chargeTimer >= requiredHold)
                 {
                     ExecuteProbeComplete(activeTarget, mgr);
                     ResetCharge();
@@ -255,6 +277,11 @@ namespace MicroRepair.VR
             {
                 if (fuseItems[i] != null && fuseItems[i].IsAlive()) _targets.Add(fuseItems[i]);
             }
+            var bots = FindObjectsByType<VRSaboteurBot>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < bots.Length; i++)
+            {
+                if (bots[i] != null && bots[i].IsAlive()) _targets.Add(bots[i]);
+            }
 
             if (_pomogator == null)
             {
@@ -264,6 +291,15 @@ namespace MicroRepair.VR
             if (leftGrabber == null || rightGrabber == null)
             {
                 DiscoverHands();
+            }
+        }
+
+        public void RegisterTarget(IFingerProbeTarget target)
+        {
+            if (!target.IsAlive()) return;
+            if (!_targets.Contains(target))
+            {
+                _targets.Add(target);
             }
         }
 
@@ -337,7 +373,9 @@ namespace MicroRepair.VR
             bool rightPointing = rightHandController != null && rightHandController.PointAmount > 0.25f;
             bool showRays = leftPointing || rightPointing
                 || IsNearAnyTarget(leftTip, showDotNearDistance)
-                || IsNearAnyTarget(rightTip, showDotNearDistance);
+                || IsNearAnyTarget(rightTip, showDotNearDistance)
+                || IsNearBot(leftTip, 2.0f)
+                || IsNearBot(rightTip, 2.0f);
 
             IFingerProbeTarget leftRayTarget = null;
             IFingerProbeTarget rightRayTarget = null;
@@ -354,10 +392,29 @@ namespace MicroRepair.VR
                     leftEnd = hitL.point;
                     leftRayTarget = ResolveProbeTarget(hitL.collider);
                 }
+                if (leftRayTarget == null && Physics.SphereCast(leftTip, vrBotRayRadius, leftDir, out RaycastHit botHitL, vrBotRayLength, ~0, QueryTriggerInteraction.Collide))
+                {
+                    var b = botHitL.collider.GetComponentInParent<VRSaboteurBot>();
+                    if (b != null && b.CanBeFingerProbed)
+                    {
+                        leftRayTarget = b;
+                        leftEnd = botHitL.point;
+                    }
+                }
+
                 if (Physics.Raycast(rightTip, rightDir, out RaycastHit hitR, vrProbeRayLength, ~0, QueryTriggerInteraction.Collide))
                 {
                     rightEnd = hitR.point;
                     rightRayTarget = ResolveProbeTarget(hitR.collider);
+                }
+                if (rightRayTarget == null && Physics.SphereCast(rightTip, vrBotRayRadius, rightDir, out RaycastHit botHitR, vrBotRayLength, ~0, QueryTriggerInteraction.Collide))
+                {
+                    var b = botHitR.collider.GetComponentInParent<VRSaboteurBot>();
+                    if (b != null && b.CanBeFingerProbed)
+                    {
+                        rightRayTarget = b;
+                        rightEnd = botHitR.point;
+                    }
                 }
 
                 Color colL = leftRayTarget != null ? new Color(0.20f, 1.0f, 0.72f, 0.92f) : new Color(0.16f, 0.80f, 1.0f, 0.45f);
@@ -383,7 +440,9 @@ namespace MicroRepair.VR
                 if (!t.IsAlive() || !t.CanBeFingerProbed) continue;
                 if (IsOnCooldown(t)) continue;
 
-                float r = Mathf.Min(vrTouchRadius, Mathf.Max(0.02f, t.FingerProbeRadius));
+                float r = t is VRSaboteurBot
+                    ? Mathf.Max(vrTouchRadius, Mathf.Min(0.45f, t.FingerProbeRadius))
+                    : Mathf.Min(vrTouchRadius, Mathf.Max(0.02f, t.FingerProbeRadius));
                 Vector3 a = t.ProbeContactA;
                 Vector3 b = t.ProbeContactB;
 
@@ -454,6 +513,8 @@ namespace MicroRepair.VR
             if (fuseItem != null) return fuseItem;
             var fuseSlot = col.GetComponentInParent<VRFuseSlot>();
             if (fuseSlot != null) return fuseSlot;
+            var bot = col.GetComponentInParent<VRSaboteurBot>();
+            if (bot != null) return bot;
             return null;
         }
 
@@ -484,6 +545,18 @@ namespace MicroRepair.VR
                 _rightDotGo.transform.position = rightTip;
                 if (_rightDotGo.activeSelf != showRight) _rightDotGo.SetActive(showRight);
             }
+        }
+
+        private bool IsNearBot(Vector3 point, float maxDist)
+        {
+            float maxSqr = maxDist * maxDist;
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                if (!(_targets[i] is VRSaboteurBot bot) || !bot.IsAlive() || !bot.CanBeFingerProbed) continue;
+                Vector3 mid = (bot.ProbeContactA + bot.ProbeContactB) * 0.5f;
+                if ((point - mid).sqrMagnitude <= maxSqr) return true;
+            }
+            return false;
         }
 
         private bool IsNearAnyTarget(Vector3 point, float maxDist)

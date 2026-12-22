@@ -161,7 +161,7 @@ namespace MicroRepair.VR
             }
         }
 
-        private void ApplyNominalBodyColor()
+        public void ApplyNominalBodyColor()
         {
             if (bodyRenderer == null) return;
             if (_bodyMpb == null) _bodyMpb = new MaterialPropertyBlock();

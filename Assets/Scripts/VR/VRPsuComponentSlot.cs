@@ -34,7 +34,7 @@ namespace MicroRepair.VR
 
         [Header("Ergonomics")]
         [SerializeField] private Vector3 twistAxisLocal = Vector3.up;
-        [SerializeField] private float snapRadius = 0.22f;
+        [SerializeField] private float snapRadius = 0.38f;
         [SerializeField] private float pullOutDistance = 0.16f;
         [SerializeField] private float threadHeightOffset = 0.10f;
         [SerializeField] private float requiredTwistDegrees = 270f;
@@ -68,6 +68,8 @@ namespace MicroRepair.VR
 
         private void Awake()
         {
+            float minRadius = slotKind == PsuSlotKind.ScrewInCapacitor ? 0.42f : 0.34f;
+            if (snapRadius < minRadius) snapRadius = minRadius;
             _ringMpb = new MaterialPropertyBlock();
             UpdateGhostVisibility();
             ApplyRingVisual(IdleRingColor, 0.2f, force: true);
@@ -98,6 +100,7 @@ namespace MicroRepair.VR
         {
             slotId = id;
             slotKind = kind;
+            snapRadius = (kind == PsuSlotKind.ScrewInCapacitor) ? 0.42f : 0.34f;
             seatPoint = seat;
             ringRenderer = ring;
             ghostVisual = ghost;

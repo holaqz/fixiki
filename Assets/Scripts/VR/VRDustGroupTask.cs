@@ -15,7 +15,9 @@ namespace MicroRepair.VR
         private bool _isCompleted;
 
         public string TaskTitle => taskTitle;
+        public DustPile[] DustPiles => dustPiles;
         public bool IsCompleted => _isCompleted || RemainingCount == 0;
+        public bool CanBeSabotaged => IsCompleted && dustPiles != null && dustPiles.Length > 0 && gameObject.activeInHierarchy;
         public int TotalCount => dustPiles != null ? dustPiles.Length : 0;
 
         public int CleanedCount
@@ -63,6 +65,21 @@ namespace MicroRepair.VR
         /// <summary>
         /// Immediately cleans all piles in this group for automated Play Mode verification.
         /// </summary>
+        public bool SabotageReDirty()
+        {
+            if (!CanBeSabotaged) return false;
+            _isCompleted = false;
+            for (int i = 0; i < dustPiles.Length; i++)
+            {
+                if (dustPiles[i] != null)
+                {
+                    dustPiles[i].RestoreDust();
+                }
+            }
+            PCRepairGameManager.Instance?.NotifyRepairProgress($"Саботажник разбросал пыль: {taskTitle}!", true);
+            return true;
+        }
+
         public void ForceCleanForTest()
         {
             if (dustPiles != null)

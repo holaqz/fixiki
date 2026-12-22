@@ -43,6 +43,7 @@ namespace MicroRepair.VR
         [SerializeField] private VRPSUQuestManager psuQuestManager;
         [SerializeField] private VRFrayedCableTask frayedCableTask;
         [SerializeField] private VRPostRepairCleanupManager cleanupManager;
+        [SerializeField] private VRSupplyDropManager supplyDropManager;
 
         [Header("Power & Fans")]
         [SerializeField] private FanRotator[] controlledFans;
@@ -76,6 +77,8 @@ namespace MicroRepair.VR
             (upperHeatsinkDustTask != null && upperHeatsinkDustTask.gameObject.activeInHierarchy) ||
             (upperAuxPowerTask != null && upperAuxPowerTask.gameObject.activeInHierarchy);
         public bool IsPsuFuseRepaired => psuQuestManager == null || psuQuestManager.IsFuseRepaired;
+        public bool IsPsuCircuitStabilized => psuQuestManager == null || psuQuestManager.IsCircuitSolved;
+        public bool IsSupplyDelivered => supplyDropManager == null || supplyDropManager.IsDelivered;
         public bool IsCableTaped => frayedCableTask == null || frayedCableTask.IsRepaired;
         public bool IsCaseCleanedOut => cleanupManager == null || cleanupManager.IsAllClean;
         public bool CriticalRepairsComplete =>
@@ -83,6 +86,7 @@ namespace MicroRepair.VR
             (targetCapacitor == null || !targetCapacitor.IsPolarityReversed) &&
             IsGpuPowerPlugged &&
             IsUpperAuxPlugged &&
+            IsPsuCircuitStabilized &&
             IsPsuFuseRepaired &&
             IsCableTaped;
         public bool AllRepairsComplete =>
@@ -94,6 +98,7 @@ namespace MicroRepair.VR
             IsRamLatchCleaned &&
             IsUpperHeatsinkCleaned &&
             IsUpperAuxPlugged &&
+            IsPsuCircuitStabilized &&
             IsPsuFuseRepaired &&
             IsCableTaped;
 
@@ -109,6 +114,7 @@ namespace MicroRepair.VR
         public VRPSUQuestManager PsuQuestManager => psuQuestManager;
         public VRFrayedCableTask FrayedCableTask => frayedCableTask;
         public VRPostRepairCleanupManager CleanupManager => cleanupManager;
+        public VRSupplyDropManager SupplyDropManager => supplyDropManager;
         public bool IsSealedOrder => sealedOrderManager != null && sealedOrderManager.IsSealedOrder;
         public PlayerScaleMode CurrentScaleMode => scaleController != null ? scaleController.CurrentMode : PlayerScaleMode.SmallFixik;
 
@@ -217,6 +223,11 @@ namespace MicroRepair.VR
         public void SetCleanupManager(VRPostRepairCleanupManager manager)
         {
             cleanupManager = manager;
+        }
+
+        public void SetSupplyDropManager(VRSupplyDropManager manager)
+        {
+            supplyDropManager = manager;
         }
 
         public void NotifyScaleChanged(PlayerScaleMode mode)
@@ -548,6 +559,7 @@ namespace MicroRepair.VR
                 if (!IsCapacitorRepaired) remaining.Add("конденсатор");
                 if (!IsGpuPowerPlugged) remaining.Add("питание GPU");
                 if (!IsUpperAuxPlugged) remaining.Add("питание 2-го этажа");
+                if (!IsPsuCircuitStabilized) remaining.Add("цепь стабилизатора БП");
                 if (!IsPsuFuseRepaired) remaining.Add("предохранитель БП");
                 if (!IsCableTaped)
                 {

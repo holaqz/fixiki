@@ -21,11 +21,27 @@ namespace MicroRepair.VR
         [SerializeField] private Text statusLabel;
         [SerializeField] private VRHingedDoor hingedDoor;
 
+        [Header("Electromagnetic Lock (PSU Circuit Gate)")]
+        [SerializeField] private bool startsElectroLocked;
+        [SerializeField] private Renderer electroLockLed;
+        [SerializeField] private Transform electroLockBolt;
+        [SerializeField] private Vector3 boltRetractedLocalOffset = new Vector3(0.32f, 0f, 0f);
+        [SerializeField] private string electroLockMessage = "Щиток заблокирован электрозамком — сначала восстанови цепь БП!";
+
         private Quaternion _closedRot;
         private Quaternion _openRot;
         private Coroutine _animRoutine;
+        private Coroutine _boltRoutine;
+        private Vector3 _boltLockedLocalPos;
+        private bool _boltPosCached;
+        private MaterialPropertyBlock _lockMpb;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public bool IsOpened { get; private set; }
+        public bool IsElectromagneticallyLocked { get; private set; }
+        public string ElectroLockMessage => electroLockMessage;
         public int UnscrewedCount
         {
             get
@@ -50,6 +66,9 @@ namespace MicroRepair.VR
             }
 
             LockProtectedItems(true);
+            IsElectromagneticallyLocked = startsElectroLocked;
+            CacheBoltPos();
+            ApplyElectroLockVisuals(instant: true);
         }
 
         private void Start()
@@ -255,6 +274,93 @@ namespace MicroRepair.VR
             yield return new WaitForSeconds(0.12f);
             if (!IsOpened) hingePivot.localRotation = _closedRot;
             _animRoutine = null;
+        }
+
+        public void ConfigureElectroLock(bool locked, Renderer ledRend, Transform boltTr, Vector3 retractOffset, string reason = null)
+        {
+            startsElectroLocked = locked;
+            IsElectromagneticallyLocked = locked;
+            electroLockLed = ledRend;
+            electroLockBolt = boltTr;
+            boltRetractedLocalOffset = retractOffset;
+            if (!string.IsNullOrEmpty(reason)) electroLockMessage = reason;
+            _boltPosCached = false;
+            CacheBoltPos();
+            ApplyElectroLockVisuals(instant: true);
+        }
+
+        public void SetElectromagneticLock(bool locked, bool playFeedback = false)
+        {
+            if (IsElectromagneticallyLocked == locked) return;
+            IsElectromagneticallyLocked = locked;
+            CacheBoltPos();
+            ApplyElectroLockVisuals(instant: false);
+
+            if (playFeedback)
+            {
+                if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
+                VRHaptics.PulseBoth(0.60f, 0.50f, 0.12f);
+            }
+        }
+
+        private void CacheBoltPos()
+        {
+            if (_boltPosCached || electroLockBolt == null) return;
+            _boltLockedLocalPos = electroLockBolt.localPosition;
+            _boltPosCached = true;
+        }
+
+        private void ApplyElectroLockVisuals(bool instant)
+        {
+            if (electroLockLed != null)
+            {
+                if (_lockMpb == null) _lockMpb = new MaterialPropertyBlock();
+                Color c = IsElectromagneticallyLocked
+                    ? new Color(0.95f, 0.24f, 0.18f, 1f)
+                    : new Color(0.18f, 0.92f, 0.52f, 1f);
+                electroLockLed.GetPropertyBlock(_lockMpb);
+                _lockMpb.SetColor(BaseColorId, c);
+                _lockMpb.SetColor(ColorId, c);
+                _lockMpb.SetColor(EmissionColorId, c * (IsElectromagneticallyLocked ? 1.1f : 2.0f));
+                electroLockLed.SetPropertyBlock(_lockMpb);
+            }
+
+            if (electroLockBolt != null)
+            {
+                Vector3 target = IsElectromagneticallyLocked
+                    ? _boltLockedLocalPos
+                    : _boltLockedLocalPos + boltRetractedLocalOffset;
+
+                if (_boltRoutine != null)
+                {
+                    StopCoroutine(_boltRoutine);
+                    _boltRoutine = null;
+                }
+
+                if (instant || !Application.isPlaying || !gameObject.activeInHierarchy)
+                {
+                    electroLockBolt.localPosition = target;
+                }
+                else
+                {
+                    _boltRoutine = StartCoroutine(AnimateBoltRoutine(target, 0.32f));
+                }
+            }
+        }
+
+        private IEnumerator AnimateBoltRoutine(Vector3 targetLocalPos, float duration)
+        {
+            Vector3 start = electroLockBolt.localPosition;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / duration));
+                electroLockBolt.localPosition = Vector3.Lerp(start, targetLocalPos, t);
+                yield return null;
+            }
+            electroLockBolt.localPosition = targetLocalPos;
+            _boltRoutine = null;
         }
 
         private void RefreshLabel()
