@@ -24,12 +24,14 @@ namespace MicroRepair.Editor
     {
         private const string HeroModelsDir = "Assets/Models/HeroTools";
         private const string Stage2ModelsDir = "Assets/Models/Stage2Parts";
+        private const string ResourceModelsDir = "Assets/Resources/Models";
         private const string HeroTexturesDir = "Assets/Textures/HeroTools";
         private const string MoboTexturesDir = "Assets/Textures/Motherboard";
         private const string EnvTexturesDir  = "Assets/Textures/Environment";
         private const string TexturedMeshesDir = "Assets/Meshes/Textured";
         private const string MaterialsDir = "Assets/Materials/HeroTools";
         private const string ScenePath = "Assets/Scenes/SampleScene.unity";
+        private const string HubScenePath = "Assets/Scenes/HubScene.unity";
         private const string VolumeProfilePath = "Assets/Settings/SampleSceneProfile.asset";
         private const string VisualChildName = "Blender_Hero_Visual";
 
@@ -56,6 +58,7 @@ namespace MicroRepair.Editor
             var mats = BuildOrUpdatePbrMaterials();
             ConfigureFbxFolder(HeroModelsDir, mats);
             ConfigureFbxFolder(Stage2ModelsDir, mats);
+            ConfigureFbxFolder(ResourceModelsDir, mats);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -87,6 +90,7 @@ namespace MicroRepair.Editor
             if (ApplyRamWinch()) s2++;
             s2 += ApplyMotherboardLandmarks();
             s2 += ApplyPsuInternals(mats);
+            s2 += ApplySupplyCapsuleAndPack();
 
             // Stage 3-5: Motherboard PCB PBR, Chassis Steel & Daughterboard PBR, Workshop Lighting, Ambient Dust Motes, Probes & ACES
             ApplyMotherboardPcbPbr(mats);
@@ -109,6 +113,13 @@ namespace MicroRepair.Editor
             if (renderPreviews && !string.IsNullOrEmpty(previewDir))
             {
                 RenderUnityVerificationPreviews(previewDir);
+            }
+
+            // Stage 7: Upgrade HubScene.unity (VR Main Menu / Workshop Hub) PBR materials, Gold Trophies, Probe & ACES!
+            UpgradeHubScenePbr(saveScene, renderPreviews, previewDir);
+            if (saveScene)
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             }
         }
 
@@ -319,7 +330,7 @@ namespace MicroRepair.Editor
             Make("M_Hero_ChromeMirror",   "#E8EFF6", 0.98f, 0.94f, null,       0.00f, null);
             Make("M_Hero_DarkOxideMetal", "#3C4450", 0.86f, 0.64f, texMetalN,  0.30f, null,       null, null, 0f, false, 1f, t2);
             Make("M_Hero_OledGlass",      "#08111A", 0.12f, 0.94f, null,       0.00f, null);
-            Make("M_Hero_ClearAcrylic",   "#B8E6FA", 0.04f, 0.92f, null,       0.00f, null,       null, null, 0f, true, 0.34f);
+            Make("M_Hero_ClearAcrylic",   "#B8E6FA", 0.04f, 0.94f, null,       0.00f, null,       null, null, 0f, true, 0.22f);
             Make("M_Hero_FuseGlass",      "#C6ECFA", 0.04f, 0.94f, null,       0.00f, null,       null, null, 0f, true, 0.38f);
             Make("M_Hero_BristleCyan",    "#6FDDF5", 0.00f, 0.38f, texNylonN,  0.35f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
             Make("M_Hero_IronTipHot",     "#D49B6A", 0.88f, 0.74f, texMetalN,  0.20f, null,       null, null, 0f, false, 1f, t2);
@@ -1083,8 +1094,209 @@ namespace MicroRepair.Editor
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_AmberBus.mat", 0.82f, 0.72f);
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_BlueBus.mat",  0.82f, 0.72f);
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Glass.mat",    0.06f, 0.94f);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LidGlass.mat",   0.05f, 0.94f);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LatchOrange.mat",0.12f, 0.64f);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_DockCyan.mat",   0.18f, 0.78f);
 
             return count;
+        }
+
+        private static int ApplySupplyCapsuleAndPack()
+        {
+            int count = 0;
+            var cap = FindObjectEvenIfInactive("Giant_Supply_Container");
+            if (cap != null)
+            {
+                string[] staticParts =
+                {
+                    "Base_Disc", "Base_Rim", "Top_Cap", "Top_Rim",
+                    "Back_Wall_0", "Back_Wall_1", "Back_Wall_2", "Back_Wall_3", "Back_Wall_4", "Back_Wall_5", "Back_Wall_6",
+                    "Post_Left", "Post_Right", "Cap_Cradle_L", "Cap_Cradle_R",
+                    "Upper_Shelf", "Upper_Shelf_Lip", "Flag_Clip"
+                };
+                foreach (string p in staticParts) DisablePrimitiveRenderer(cap.transform, p);
+                if (ReplaceVisualChild(cap.transform, $"{Stage2ModelsDir}/Station_SupplyCapsule.fbx") != null) count++;
+
+                // Curved Seamless Acrylic Door + Curved Steel Rails + Ergonomic Orange Pull Handle on Lid_Pivot!
+                Transform lidPivot = cap.transform.Find("Lid_Pivot");
+                if (lidPivot != null)
+                {
+                    string[] doorPrims = { "Door_Glass_0", "Door_Glass_1", "Door_Glass_2", "Door_Top_Bar", "Door_Bot_Bar" };
+                    foreach (string p in doorPrims) DisablePrimitiveRenderer(lidPivot, p);
+                    Transform dh = lidPivot.Find("Door_Handle");
+                    if (dh != null)
+                    {
+                        DisablePrimitiveRenderer(dh, "Handle_Bar");
+                        DisablePrimitiveRenderer(dh, "Handle_Post_T");
+                        DisablePrimitiveRenderer(dh, "Handle_Post_B");
+                    }
+                    var doorInst = ReplaceVisualChild(lidPivot, $"{Stage2ModelsDir}/Part_SupplyCapsuleDoor.fbx");
+                    if (doorInst != null)
+                    {
+                        count++;
+                        AssignSerializedRenderer(cap.GetComponent<VRHingedDoor>(), "handleRenderer", FindChildRenderer(doorInst, "Door_HandleGrip"));
+                    }
+                }
+            }
+
+            var macroCap = FindObjectEvenIfInactive("Macro_Supply_Container");
+            if (macroCap != null)
+            {
+                string[] macroParts =
+                {
+                    "Base_Cap", "Top_Cap", "Accent_Ring_B", "Accent_Ring_T",
+                    "Back_Shell", "Clear_Window", "Top_Handle",
+                    "Mini_Latch_T", "Mini_Latch_B", "Deco_Cap", "Deco_Pack"
+                };
+                foreach (string p in macroParts) DisablePrimitiveRenderer(macroCap.transform, p);
+                if (ReplaceVisualChild(macroCap.transform, $"{Stage2ModelsDir}/Part_MacroSupplyCapsule.fbx") != null) count++;
+            }
+
+            var trashTray = FindObjectEvenIfInactive("Workshop_Trash_Tray");
+            if (trashTray != null)
+            {
+                string[] trayParts = { "Tray_Base", "Tray_Rim_F", "Tray_Rim_B", "Tray_Rim_L", "Tray_Rim_R" };
+                foreach (string p in trayParts) DisablePrimitiveRenderer(trashTray.transform, p);
+                if (ReplaceVisualChild(trashTray.transform, $"{Stage2ModelsDir}/Part_WorkshopTrashTray.fbx") != null) count++;
+            }
+
+            var pack = FindObjectEvenIfInactive("VR_PSU_Supply_Pack");
+            if (pack != null)
+            {
+                string[] packParts = { "Pack_Base", "Pack_Rim", "Pack_Glass", "Pack_Handle", "Mini_Res", "Mini_Cap", "Mini_Fuse" };
+                foreach (string p in packParts) DisablePrimitiveRenderer(pack.transform, p);
+                if (ReplaceVisualChild(pack.transform, $"{Stage2ModelsDir}/Part_PSUSupplyPack.fbx") != null) count++;
+            }
+            return count;
+        }
+
+        private static void UpgradeHubScenePbr(bool saveScene, bool renderPreview, string previewDir)
+        {
+            if (!File.Exists(HubScenePath)) return;
+
+            var texFloorA  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopFloor_A.png");
+            var texFloorN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopFloor_N.png");
+            var texFloorMS = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopFloor_MS.png");
+            var texWallA   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWall_A.png");
+            var texWallN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWall_N.png");
+            var texWallMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWall_MS.png");
+            var texSteelA  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_ChassisSteel_A.png");
+            var texSteelN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_ChassisSteel_N.png");
+            var texSteelMS = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_ChassisSteel_MS.png");
+            var texWoodA   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWood_A.png");
+            var texWoodN   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWood_N.png");
+            var texWoodMS  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_WorkshopWood_MS.png");
+            var texMatA    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_CuttingMat_A.png");
+            var texMatN    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{EnvTexturesDir}/T_CuttingMat_N.png");
+            var texKraftA  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_KraftCardboard_A.png");
+            var texKraftN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_KraftCardboard_N.png");
+            var texMetalN  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_BrushedMetal_N.png");
+
+            void TexHubMat(string matName, Texture2D a, Texture2D n, Texture2D ms, float bump, float met, float sm, Vector2 tile, Color? tint = null)
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>($"Assets/Materials/Hub/{matName}.mat");
+                if (m == null) return;
+                if (tint.HasValue)
+                {
+                    m.SetColor("_BaseColor", tint.Value);
+                    m.SetColor("_Color", tint.Value);
+                }
+                if (a != null) { m.SetTexture("_BaseMap", a); m.SetTextureScale("_BaseMap", tile); }
+                if (n != null) { m.SetTexture("_BumpMap", n); m.SetFloat("_BumpScale", bump); m.SetTextureScale("_BumpMap", tile); m.EnableKeyword("_NORMALMAP"); }
+                if (ms != null) { m.SetTexture("_MetallicGlossMap", ms); m.SetTextureScale("_MetallicGlossMap", tile); m.EnableKeyword("_METALLICSPECGLOSSMAP"); }
+                m.SetFloat("_Metallic", met);
+                m.SetFloat("_Smoothness", sm);
+                EditorUtility.SetDirty(m);
+            }
+
+            TexHubMat("Mat_Hub_Floor",      texFloorA, texFloorN, texFloorMS, 0.55f, 0.00f, 0.44f, new Vector2(5f, 5f), Color.white);
+            TexHubMat("Mat_Hub_Wall",       texWallA,  texWallN,  texWallMS,  0.45f, 0.00f, 0.24f, new Vector2(4f, 2f), Color.white);
+            TexHubMat("Mat_Hub_WallAccent", texSteelA, texSteelN, texSteelMS, 0.50f, 0.72f, 0.56f, new Vector2(3f, 2f), Color.white);
+            TexHubMat("Mat_Hub_WoodDesk",   texWoodA,  texWoodN,  texWoodMS,  0.48f, 0.00f, 0.48f, new Vector2(2f, 1f), Color.white);
+            TexHubMat("Mat_Hub_EsdMat",     texMatA,   texMatN,   null,       0.25f, 0.00f, 0.26f, new Vector2(1f, 1f), Color.white);
+            TexHubMat("Mat_Hub_DarkSteel",  texSteelA, texSteelN, texSteelMS, 0.48f, 0.78f, 0.56f, new Vector2(2f, 2f), Color.white);
+            TexHubMat("Mat_Hub_Steel",      null,      texMetalN, null,       0.30f, 0.88f, 0.74f, new Vector2(2f, 2f));
+            TexHubMat("Mat_Hub_Crate",      texKraftA, texKraftN, null,       0.55f, 0.00f, 0.18f, new Vector2(1.5f, 1.5f), Color.white);
+            TexHubMat("Mat_Hub_GoldTrophy", null,      texMetalN, null,       0.14f, 0.96f, 0.86f, new Vector2(2f, 2f));
+
+            EditorSceneManager.OpenScene(HubScenePath, OpenSceneMode.Single);
+
+            // Upgrade Hub Trophy Golden Transistors with our sculpted 24K Gold Blender GoldenTransistor!
+            for (int i = 1; i <= 3; i++)
+            {
+                var trGo = FindObjectEvenIfInactive($"Trophy_Transistor_{i}");
+                if (trGo == null) continue;
+                foreach (Transform ch in trGo.transform)
+                {
+                    if (ch.name == VisualChildName) continue;
+                    var mr = ch.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.enabled = false;
+                }
+                var inst = ReplaceVisualChild(trGo.transform, $"{Stage2ModelsDir}/Part_GoldenTransistor.fbx");
+                if (inst != null)
+                {
+                    inst.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+                    inst.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+                    inst.transform.localScale = Vector3.one * 0.22f;
+                }
+            }
+
+            EnsureProbe("RP_Hub_Room", new Vector3(0f, 1.8f, 0f), new Vector3(9f, 4f, 9f), 1.0f);
+
+            // Ensure ACES + Bloom Global Volume exists in HubScene too!
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath);
+            if (profile != null)
+            {
+                var volGo = FindObjectEvenIfInactive("Hub_Global_Volume");
+                if (volGo == null) volGo = new GameObject("Hub_Global_Volume");
+                var vol = volGo.GetComponent<Volume>();
+                if (vol == null) vol = volGo.AddComponent<Volume>();
+                vol.isGlobal = true;
+                vol.sharedProfile = profile;
+                EditorUtility.SetDirty(volGo);
+            }
+
+            if (saveScene)
+            {
+                AssetDatabase.SaveAssets();
+                var hubScene = EditorSceneManager.GetActiveScene();
+                EditorSceneManager.MarkSceneDirty(hubScene);
+                EditorSceneManager.SaveScene(hubScene);
+            }
+
+            if (renderPreview && !string.IsNullOrEmpty(previewDir))
+            {
+                var camGo = new GameObject("_Temp_HubVerifyCam");
+                try
+                {
+                    var cam = camGo.AddComponent<Camera>();
+                    var cd = camGo.AddComponent<UniversalAdditionalCameraData>();
+                    cd.renderPostProcessing = true;
+                    cam.fieldOfView = 55f;
+                    cam.nearClipPlane = 0.05f;
+                    cam.farClipPlane = 50f;
+                    camGo.transform.position = new Vector3(-1.55f, 1.85f, -1.65f);
+                    camGo.transform.LookAt(new Vector3(0.95f, 1.05f, 1.15f));
+
+                    var rt = new RenderTexture(1440, 810, 24, RenderTextureFormat.ARGB32);
+                    cam.targetTexture = rt;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    var tex = new Texture2D(1440, 810, TextureFormat.RGB24, false);
+                    tex.ReadPixels(new Rect(0, 0, 1440, 810), 0, 0);
+                    tex.Apply();
+                    File.WriteAllBytes(Path.Combine(previewDir, "unity_scene_hub.png"), tex.EncodeToPNG());
+                    cam.targetTexture = null;
+                    RenderTexture.active = null;
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    UnityEngine.Object.DestroyImmediate(tex);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(camGo);
+                }
+            }
+            Debug.Log("[FixikiBlenderVisualsApplier] HubScene.unity PBR upgrade & verification complete!");
         }
 
         // ==================== STAGE 3 ====================
@@ -1465,6 +1677,15 @@ namespace MicroRepair.Editor
                 sceneCamGo.transform.position = new Vector3(-9.5f, 2.2f, -20.5f);
                 sceneCamGo.transform.LookAt(new Vector3(-9.5f, 2.0f, -25.4f));
                 RenderCamera(cam, "unity_scene_psu_door.png");
+
+                // Supply Capsule & PSU Supply Pack (temporarily enable if hidden until delivery for verification!)
+                var supCap = FindObjectEvenIfInactive("Giant_Supply_Container");
+                bool prevSupActive = supCap != null && supCap.activeSelf;
+                if (supCap != null) supCap.SetActive(true);
+                sceneCamGo.transform.position = new Vector3(-1.35f, 1.45f, -22.8f);
+                sceneCamGo.transform.LookAt(new Vector3(0.25f, 1.02f, -19.6f));
+                RenderCamera(cam, "unity_scene_supply_capsule.png");
+                if (supCap != null) supCap.SetActive(prevSupActive);
             }
             finally
             {
@@ -1554,6 +1775,28 @@ namespace MicroRepair.Editor
                     new Vector3(0.12f, 0.62f, -2.95f),
                     new Vector3(0.12f, 0.04f, 0.0f)
                 );
+
+                // Also capture Character_SaboteurBot + Part_PSUSupplyPack directly inside Unity 6 URP!
+                var sabPref = AssetDatabase.LoadAssetAtPath<GameObject>($"{ResourceModelsDir}/Character_SaboteurBot.fbx");
+                var pckPref = AssetDatabase.LoadAssetAtPath<GameObject>($"{Stage2ModelsDir}/Part_PSUSupplyPack.fbx");
+                if (sabPref != null)
+                {
+                    var sabCl = (GameObject)PrefabUtility.InstantiatePrefab(sabPref, stageRoot.transform);
+                    sabCl.transform.localPosition = new Vector3(0.32f, -0.19f, 0f);
+                    sabCl.transform.localRotation = Quaternion.Euler(0f, 154f, 0f);
+                    GameObject pckCl = null;
+                    if (pckPref != null)
+                    {
+                        pckCl = (GameObject)PrefabUtility.InstantiatePrefab(pckPref, stageRoot.transform);
+                        pckCl.transform.localPosition = new Vector3(-0.34f, -0.11f, 0.05f);
+                        pckCl.transform.localRotation = Quaternion.Euler(0f, -22f, 0f);
+                    }
+                    camGo.transform.localPosition = new Vector3(0f, 0.36f, -1.65f);
+                    camGo.transform.LookAt(stageRoot.transform.TransformPoint(new Vector3(0f, 0.05f, 0f)));
+                    RenderCamera(cam, "unity_urp_saboteur_pack.png");
+                    UnityEngine.Object.DestroyImmediate(sabCl);
+                    if (pckCl != null) UnityEngine.Object.DestroyImmediate(pckCl);
+                }
 
                 UnityEngine.Object.DestroyImmediate(floorMat);
             }

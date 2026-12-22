@@ -959,39 +959,77 @@ namespace MicroRepair.VR
             tag.category = DisposableCategory.SaboteurBot;
             tag.displayName = "Микроробот конкурентов";
 
-            // Main chassis
-            CreatePart(PrimitiveType.Cube, "Chassis", transform, new Vector3(0f, 0.24f, 0f), new Vector3(0.46f, 0.24f, 0.52f), _bodyMat);
-            CreatePart(PrimitiveType.Cube, "TopStripe", transform, new Vector3(0f, 0.365f, -0.02f), new Vector3(0.32f, 0.04f, 0.34f), _accentMat);
-
-            // Visor
-            var visorGo = CreatePart(PrimitiveType.Cube, "Visor", transform, new Vector3(0f, 0.26f, 0.265f), new Vector3(0.34f, 0.10f, 0.04f), _visorMat);
-            _visorTr = visorGo.transform;
-            _visorRend = visorGo.GetComponent<Renderer>();
-
-            // 2 Copper probe antennae (IFingerProbeTarget contacts)
-            var antL = CreatePart(PrimitiveType.Cylinder, "Antenna_L", transform, new Vector3(-0.14f, 0.47f, -0.06f), new Vector3(0.032f, 0.12f, 0.032f), _copperMat);
-            var antR = CreatePart(PrimitiveType.Cylinder, "Antenna_R", transform, new Vector3(0.14f, 0.47f, -0.06f), new Vector3(0.032f, 0.12f, 0.032f), _copperMat);
-            _probeA = CreateEmpty("ProbeContactA", antL.transform, new Vector3(0f, 1.0f, 0f));
-            _probeB = CreateEmpty("ProbeContactB", antR.transform, new Vector3(0f, 1.0f, 0f));
-
-            // 4 articulated legs
-            Vector3[] legPos =
+            // High-craft Blender Stylized PBR Character_SaboteurBot (Resources/Models/Character_SaboteurBot.fbx)
+            // Falls back cleanly to built-in primitives if prefab is missing.
+            GameObject heroPrefab = Resources.Load<GameObject>("Models/Character_SaboteurBot");
+            if (heroPrefab != null)
             {
-                new Vector3(-0.26f, 0.12f, 0.14f),
-                new Vector3(-0.26f, 0.12f, -0.14f),
-                new Vector3(0.26f, 0.12f, 0.14f),
-                new Vector3(0.26f, 0.12f, -0.14f)
-            };
-            for (int i = 0; i < 4; i++)
-            {
-                _legs[i] = CreatePart(PrimitiveType.Cube, "Leg_" + i, transform, legPos[i], new Vector3(0.08f, 0.24f, 0.08f), _bodyMat).transform;
+                GameObject vis = Instantiate(heroPrefab, transform);
+                vis.name = "Blender_Saboteur_Visual";
+                vis.transform.localPosition = Vector3.zero;
+                vis.transform.localRotation = Quaternion.identity;
+                vis.transform.localScale = Vector3.one;
+                foreach (var c in vis.GetComponentsInChildren<Collider>(true)) Destroy(c);
+                foreach (var r in vis.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+
+                foreach (var tr in vis.GetComponentsInChildren<Transform>(true))
+                {
+                    if (tr.name.IndexOf("Saboteur_Visor", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _visorTr = tr;
+                        _visorRend = tr.GetComponent<Renderer>();
+                    }
+                    else if (tr.name.IndexOf("Saboteur_Leg_0", System.StringComparison.OrdinalIgnoreCase) >= 0) _legs[0] = tr;
+                    else if (tr.name.IndexOf("Saboteur_Leg_1", System.StringComparison.OrdinalIgnoreCase) >= 0) _legs[1] = tr;
+                    else if (tr.name.IndexOf("Saboteur_Leg_2", System.StringComparison.OrdinalIgnoreCase) >= 0) _legs[2] = tr;
+                    else if (tr.name.IndexOf("Saboteur_Leg_3", System.StringComparison.OrdinalIgnoreCase) >= 0) _legs[3] = tr;
+                    else if (tr.name.IndexOf("Saboteur_Claw_L", System.StringComparison.OrdinalIgnoreCase) >= 0) _claws[0] = tr;
+                    else if (tr.name.IndexOf("Saboteur_Claw_R", System.StringComparison.OrdinalIgnoreCase) >= 0) _claws[1] = tr;
+                }
+
+                _probeA = CreateEmpty("ProbeContactA", transform, new Vector3(-0.14f, 0.56f, -0.06f));
+                _probeB = CreateEmpty("ProbeContactB", transform, new Vector3(0.14f, 0.56f, -0.06f));
+                _carryAnchor = CreateEmpty("CarryAnchor", transform, new Vector3(0f, 0.42f, 0.42f));
             }
+            else
+            {
+                // Main chassis
+                CreatePart(PrimitiveType.Cube, "Chassis", transform, new Vector3(0f, 0.24f, 0f), new Vector3(0.46f, 0.24f, 0.52f), _bodyMat);
+                CreatePart(PrimitiveType.Cube, "TopStripe", transform, new Vector3(0f, 0.365f, -0.02f), new Vector3(0.32f, 0.04f, 0.34f), _accentMat);
 
-            // 2 front manipulator claws
-            _claws[0] = CreatePart(PrimitiveType.Cube, "Claw_L", transform, new Vector3(-0.17f, 0.19f, 0.34f), new Vector3(0.06f, 0.06f, 0.22f), _copperMat).transform;
-            _claws[1] = CreatePart(PrimitiveType.Cube, "Claw_R", transform, new Vector3(0.17f, 0.19f, 0.34f), new Vector3(0.06f, 0.06f, 0.22f), _copperMat).transform;
+                // Visor
+                var visorGo = CreatePart(PrimitiveType.Cube, "Visor", transform, new Vector3(0f, 0.26f, 0.265f), new Vector3(0.34f, 0.10f, 0.04f), _visorMat);
+                _visorTr = visorGo.transform;
+                _visorRend = visorGo.GetComponent<Renderer>();
 
-            _carryAnchor = CreateEmpty("CarryAnchor", transform, new Vector3(0f, 0.42f, 0.42f));
+                // 2 Copper probe antennae (IFingerProbeTarget contacts)
+                var antL = CreatePart(PrimitiveType.Cylinder, "Antenna_L", transform, new Vector3(-0.14f, 0.47f, -0.06f), new Vector3(0.032f, 0.12f, 0.032f), _copperMat);
+                var antR = CreatePart(PrimitiveType.Cylinder, "Antenna_R", transform, new Vector3(0.14f, 0.47f, -0.06f), new Vector3(0.032f, 0.12f, 0.032f), _copperMat);
+                _probeA = CreateEmpty("ProbeContactA", antL.transform, new Vector3(0f, 1.0f, 0f));
+                _probeB = CreateEmpty("ProbeContactB", antR.transform, new Vector3(0f, 1.0f, 0f));
+
+                // 4 articulated legs
+                Vector3[] legPos =
+                {
+                    new Vector3(-0.26f, 0.12f, 0.14f),
+                    new Vector3(-0.26f, 0.12f, -0.14f),
+                    new Vector3(0.26f, 0.12f, 0.14f),
+                    new Vector3(0.26f, 0.12f, -0.14f)
+                };
+                for (int i = 0; i < 4; i++)
+                {
+                    _legs[i] = CreatePart(PrimitiveType.Cube, "Leg_" + i, transform, legPos[i], new Vector3(0.08f, 0.24f, 0.08f), _bodyMat).transform;
+                }
+
+                // 2 front manipulator claws
+                _claws[0] = CreatePart(PrimitiveType.Cube, "Claw_L", transform, new Vector3(-0.17f, 0.19f, 0.34f), new Vector3(0.06f, 0.06f, 0.22f), _copperMat).transform;
+                _claws[1] = CreatePart(PrimitiveType.Cube, "Claw_R", transform, new Vector3(0.17f, 0.19f, 0.34f), new Vector3(0.06f, 0.06f, 0.22f), _copperMat).transform;
+
+                _carryAnchor = CreateEmpty("CarryAnchor", transform, new Vector3(0f, 0.42f, 0.42f));
+            }
 
             // Spark particles
             var fxGo = new GameObject("Bot_Sparks");

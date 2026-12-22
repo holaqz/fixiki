@@ -21,7 +21,8 @@ namespace MicroRepair.Editor
         private static readonly string[] ModelRoots =
         {
             "Assets/Models/HeroTools/",
-            "Assets/Models/Stage2Parts/"
+            "Assets/Models/Stage2Parts/",
+            "Assets/Resources/Models/"
         };
 
         private static bool MatchesAny(string path, string[] roots)
