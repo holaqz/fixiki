@@ -48,6 +48,7 @@ namespace MicroRepair.VR
         private ParticleSystem _latchSparks;
         private Material _hookMetalMat;
         private Material _hookGlowMat;
+        private Material _ropeMat;
         private Material _sparkMat;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -69,6 +70,7 @@ namespace MicroRepair.VR
             if (_hookRoot != null) Destroy(_hookRoot);
             if (_hookMetalMat != null) Destroy(_hookMetalMat);
             if (_hookGlowMat != null) Destroy(_hookGlowMat);
+            if (_ropeMat != null) Destroy(_ropeMat);
             if (_sparkMat != null) Destroy(_sparkMat);
         }
 
@@ -455,6 +457,19 @@ namespace MicroRepair.VR
             _hookGlowMat = new Material(litShader);
             SetMatColor(_hookGlowMat, new Color(0.62f, 0.64f, 0.67f, 1f), Color.black, 0.72f, 0.52f);
 
+            // Make the grappling cable itself plain non-glowing steel gray (override baked cyan scene material)
+            if (ropeLine != null)
+            {
+                _ropeMat = new Material(litShader);
+                SetMatColor(_ropeMat, new Color(0.32f, 0.34f, 0.37f, 1f), Color.black, 0.55f, 0.35f);
+                ropeLine.sharedMaterial = _ropeMat;
+                Color cableCol = new Color(0.75f, 0.77f, 0.80f, 1f);
+                ropeLine.startColor = cableCol;
+                ropeLine.endColor = cableCol;
+                ropeLine.startWidth = 0.016f;
+                ropeLine.endWidth = 0.012f;
+            }
+
             _hookRoot = new GameObject("VR_GrappleHook_Projectile");
 
             // Central steel body shaft (aligned along +Z forward)
@@ -496,6 +511,7 @@ namespace MicroRepair.VR
             var sparkGo = new GameObject("VR_GrappleHook_Sparks");
             sparkGo.transform.SetParent(_hookRoot.transform, false);
             _latchSparks = sparkGo.AddComponent<ParticleSystem>();
+            _latchSparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = _latchSparks.main;
             main.playOnAwake = false;
             main.loop = false;

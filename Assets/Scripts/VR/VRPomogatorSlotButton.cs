@@ -46,24 +46,17 @@ namespace MicroRepair.VR
         private void OnTriggerEnter(Collider other)
         {
             if (ownerPomogator == null || other == null) return;
-            if (!IsHandCollider(other, out ControllerHand hand)) return;
+            if (!IsHandCollider(other, out _)) return;
 
             if (isMenuToggle)
             {
                 Activate();
             }
-            else
-            {
-                ownerPomogator.SetVrHoveredSlot(slotIndex, hand);
-            }
         }
 
         private void OnTriggerExit(Collider other)
         {
-            if (ownerPomogator == null || other == null || isMenuToggle) return;
-            if (!IsHandCollider(other, out _)) return;
-
-            ownerPomogator.ClearVrHoveredSlot(slotIndex);
+            // Tool slot hover & direct Grip grab in VR are handled by VRPomogator proximity tracking.
         }
 
         private static bool IsHandCollider(Collider other, out ControllerHand hand)

@@ -69,6 +69,12 @@ namespace MicroRepair.VR
         private float _menuOpenedTime = -10f;
         private int _vrHoveredSlot = -1;
         private ControllerHand _vrHoverHand = ControllerHand.None;
+        private Grabber _vrHoverGrabber;
+        private Grabber _leftGrabber;
+        private Grabber _rightGrabber;
+        private bool _grabbersSearched;
+        private Transform[] _previewPivots;
+        private GameObject[] _previewRoots;
         private int _pcHoveredSlot = -1;
         private int _activeHoveredSlot = -1;
         private Color _baseAntennaColor = new Color(0.25f, 0.92f, 1.0f);
@@ -113,8 +119,14 @@ namespace MicroRepair.VR
                 SetFaceDistance(VRGameSession.Instance.PomogatorDistance);
             }
             StowAllToolsSilentlyOnStart();
+            BuildRadialToolPreviews();
             RefreshAllSlotVisuals();
             SetScreenState("^_^", _baseAntennaColor);
+        }
+
+        private void OnDestroy()
+        {
+            DestroyRadialToolPreviews();
         }
 
         private void Update()
@@ -200,6 +212,10 @@ namespace MicroRepair.VR
             if (_isMenuOpen)
             {
                 _menuOpenedTime = Time.unscaledTime;
+                if (_previewPivots == null || _previewPivots.Length != SlotCount)
+                {
+                    BuildRadialToolPreviews();
+                }
             }
             else
             {
@@ -238,6 +254,7 @@ namespace MicroRepair.VR
         {
             _vrHoveredSlot = -1;
             _vrHoverHand = ControllerHand.None;
+            _vrHoverGrabber = null;
             _pcHoveredSlot = -1;
             _activeHoveredSlot = -1;
             ResetAllButtonScales();
@@ -383,7 +400,7 @@ namespace MicroRepair.VR
             ClearAllHover();
 
             // Re-index buttons and arrange neatly in a compact VR-friendly circle
-            float radius = 0.27f;
+            float radius = 0.29f;
             for (int i = 0; i < toolSlots.Length; i++)
             {
                 Transform btnRoot = GetSlotButtonRoot(i);
@@ -396,6 +413,7 @@ namespace MicroRepair.VR
                 btnRoot.localPosition = new Vector3(Mathf.Cos(rad) * radius, Mathf.Sin(rad) * radius, btnRoot.localPosition.z);
             }
 
+            if (Application.isPlaying) BuildRadialToolPreviews();
             RefreshAllSlotVisuals();
         }
 
@@ -518,7 +536,7 @@ namespace MicroRepair.VR
             stowRadius = 0.48f;
             if (toolSlots == null || toolSlots.Length == 0) return;
 
-            float radius = 0.27f;
+            float radius = 0.29f;
             for (int i = 0; i < toolSlots.Length; i++)
             {
                 Transform btnRoot = GetSlotButtonRoot(i);
@@ -911,20 +929,31 @@ namespace MicroRepair.VR
 
             if (!_isMenuOpen) return;
 
-            UpdatePcHover();
+            bool xrActive = UnityEngine.XR.XRSettings.isDeviceActive;
+            UpdateVrHandProximityHover();
+            if (!xrActive)
+            {
+                UpdatePcHover();
+            }
+            else
+            {
+                _pcHoveredSlot = -1;
+                ApplyActiveHover(_vrHoveredSlot);
+            }
             UpdateHoverScales();
+            RotateToolPreviews();
 
-            // Grace period prevents the press that opened the menu from immediately confirming a slot
+            // Grace period prevents the press that opened the menu from immediately grabbing a slot
             if (Time.unscaledTime - _menuOpenedTime < menuOpenGraceSeconds) return;
 
-            // VR confirm: hovering hand must press Trigger or Grip
-            if (_vrHoveredSlot >= 0 && WasVrConfirmPressed(_vrHoverHand))
+            // VR direct physical grab ONLY: empty hand reaching onto a 3D tool model + Grip button
+            if (_vrHoveredSlot >= 0 && _vrHoverGrabber != null && !_vrHoverGrabber.HoldingItem && WasVrGripPressed(_vrHoverHand))
             {
-                SummonTool(_vrHoveredSlot);
+                GrabToolDirectlyIntoHand(_vrHoveredSlot, _vrHoverGrabber);
                 return;
             }
 
-            // PC 1..7 hotkeys when radial menu is open
+            // PC 1..6 hotkeys kept for desktop testing (launches tool along parabolic arc)
             for (int i = 0; i < SlotCount && i < 7; i++)
             {
                 if (WasDigitPressed(i))
@@ -934,25 +963,394 @@ namespace MicroRepair.VR
                 }
             }
 
-            // PC confirm: E / Left Click confirms the hovered slot (or drone toggle body)
-            Camera pcCam = GetMainCamera();
-            if (WasPcSelectPressed() && pcCam != null)
+            // Desktop PC gaze confirm (disabled in VR so VR strictly requires physical hand grab)
+            if (!xrActive)
             {
-                if (_pcHoveredSlot >= 0)
+                Camera pcCam = GetMainCamera();
+                if (WasPcSelectPressed() && pcCam != null)
                 {
-                    SummonTool(_pcHoveredSlot);
-                    return;
+                    if (_pcHoveredSlot >= 0)
+                    {
+                        SummonTool(_pcHoveredSlot);
+                        return;
+                    }
+
+                    Ray ray = new Ray(pcCam.transform.position, pcCam.transform.forward);
+                    int hitCount = Physics.RaycastNonAlloc(ray, _pcRayHits, pcInteractDistance, ~0, QueryTriggerInteraction.Collide);
+                    for (int i = 0; i < hitCount; i++)
+                    {
+                        var btn = _pcRayHits[i].collider.GetComponent<VRPomogatorSlotButton>();
+                        if (btn != null && btn.OwnerPomogator == this && btn.IsMenuToggle)
+                        {
+                            btn.Activate();
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        private void EnsureGrabbersDiscovered()
+        {
+            if (_grabbersSearched && _leftGrabber != null && _rightGrabber != null) return;
+            _grabbersSearched = true;
+            var grabbers = FindObjectsByType<Grabber>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < grabbers.Length; i++)
+            {
+                var g = grabbers[i];
+                if (g == null) continue;
+                if (g.HandSide == ControllerHand.Left && _leftGrabber == null) _leftGrabber = g;
+                else if (g.HandSide == ControllerHand.Right && _rightGrabber == null) _rightGrabber = g;
+            }
+        }
+
+        private void UpdateVrHandProximityHover()
+        {
+            EnsureGrabbersDiscovered();
+
+            int bestSlot = -1;
+            Grabber bestGrabber = null;
+            float bestDist = 0.16f;
+
+            CheckGrabberProximity(_leftGrabber, ref bestSlot, ref bestGrabber, ref bestDist);
+            CheckGrabberProximity(_rightGrabber, ref bestSlot, ref bestGrabber, ref bestDist);
+
+            if (bestSlot >= 0 && bestGrabber != null)
+            {
+                _vrHoveredSlot = bestSlot;
+                _vrHoverGrabber = bestGrabber;
+                _vrHoverHand = bestGrabber.HandSide;
+            }
+            else
+            {
+                _vrHoveredSlot = -1;
+                _vrHoverGrabber = null;
+                _vrHoverHand = ControllerHand.None;
+            }
+        }
+
+        private void CheckGrabberProximity(Grabber grabber, ref int bestSlot, ref Grabber bestGrabber, ref float bestDist)
+        {
+            if (grabber == null || !grabber.gameObject.activeInHierarchy || grabber.HoldingItem) return;
+            if (toolSlots == null) return;
+
+            Vector3 handPos = grabber.transform.position;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                if (toolSlots[i] == null || !toolSlots[i].isUnlocked || toolSlots[i].grabbable == null) continue;
+                Transform slotTr = (_previewPivots != null && i < _previewPivots.Length && _previewPivots[i] != null)
+                    ? _previewPivots[i]
+                    : GetSlotButtonRoot(i);
+                if (slotTr == null) continue;
+
+                float d = Vector3.Distance(handPos, slotTr.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestSlot = i;
+                    bestGrabber = grabber;
+                }
+            }
+        }
+
+        public bool GrabToolDirectlyIntoHand(int index, Grabber grabber)
+        {
+            if (toolSlots == null || index < 0 || index >= toolSlots.Length || grabber == null || grabber.HoldingItem) return false;
+            PomogatorToolSlot slot = toolSlots[index];
+            if (slot == null || slot.grabbable == null || !slot.isUnlocked) return false;
+
+            Grabbable g = slot.grabbable;
+
+            // Cancel any active arc launch if it was launching this same tool
+            if (_activeLaunchRoutine != null && _currentlyLaunchedTool == g)
+            {
+                StopCoroutine(_activeLaunchRoutine);
+                FinishLaunch(_currentlyLaunchedRb, restoreGravity: false);
+            }
+
+            if (_usedByPlayer != null && index < _usedByPlayer.Length) _usedByPlayer[index] = true;
+
+            Vector3 slotWorldPos = (_previewPivots != null && index < _previewPivots.Length && _previewPivots[index] != null)
+                ? _previewPivots[index].position
+                : grabber.transform.position;
+
+            // Detach from shoulder, other hand, or holster SnapZone
+            var fl = g.GetComponent<VRFlashlightTool>();
+            if (fl != null) fl.ForceDetachFromShoulder();
+            if (g.BeingHeld) g.DropItem(false, true);
+
+            SnapZone[] zones = FindObjectsByType<SnapZone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < zones.Length; i++)
+            {
+                if (zones[i] != null && zones[i].HeldItem == g)
+                {
+                    zones[i].ReleaseAll();
+                }
+            }
+
+            g.transform.SetParent(null, true);
+            g.UpdateOriginalParent(null);
+            g.gameObject.SetActive(true);
+            g.ForceDisableKinematicOnDrop = true;
+            g.enabled = true;
+            g.transform.SetPositionAndRotation(grabber.transform.position, grabber.transform.rotation);
+
+            var rb = g.GetComponent<Rigidbody>();
+            if (rb != null)
+            {
+                rb.constraints = RigidbodyConstraints.None;
+                rb.isKinematic = false;
+                rb.useGravity = true;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            _pendingGravityRestore.Remove(g);
+
+            grabber.GrabGrabbable(g);
+            if (_wasHeld != null && index < _wasHeld.Length) _wasHeld[index] = true;
+
+            EmitFx(slotWorldPos, flashSuccessColor);
+            ProceduralAudio.Instance.PlayClick();
+            VRHaptics.Pulse(grabber.HandSide, 0.55f, 0.45f, 0.07f);
+            FlashScreen("OK", flashSuccessColor, 0.6f);
+
+            if (_isMenuOpen)
+            {
+                _isMenuOpen = false;
+                ClearAllHover();
+                if (radialMenuRoot != null) radialMenuRoot.SetActive(false);
+            }
+            return true;
+        }
+
+        private void RotateToolPreviews()
+        {
+            if (_previewPivots == null) return;
+            for (int i = 0; i < _previewPivots.Length; i++)
+            {
+                Transform pivot = _previewPivots[i];
+                if (pivot == null) continue;
+                float rotSpeed = (i == _activeHoveredSlot) ? 72f : 34f;
+                pivot.Rotate(Vector3.up, rotSpeed * Time.deltaTime, Space.Self);
+            }
+        }
+
+        private void BuildRadialToolPreviews()
+        {
+            DestroyRadialToolPreviews();
+            if (toolSlots == null || toolSlots.Length == 0) return;
+
+            _previewPivots = new Transform[toolSlots.Length];
+            _previewRoots = new GameObject[toolSlots.Length];
+
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                PomogatorToolSlot slot = toolSlots[i];
+                Transform btnRoot = GetSlotButtonRoot(i);
+                if (slot == null || btnRoot == null) continue;
+
+                // Hide ALL old cheap flat tile meshes/frames & text labels under this slot
+                btnRoot.localScale = Vector3.one;
+                Renderer[] oldRends = btnRoot.GetComponentsInChildren<Renderer>(true);
+                for (int r = 0; r < oldRends.Length; r++)
+                {
+                    if (oldRends[r] != null) oldRends[r].enabled = false;
+                }
+                Canvas[] oldCanvases = btnRoot.GetComponentsInChildren<Canvas>(true);
+                for (int c = 0; c < oldCanvases.Length; c++)
+                {
+                    if (oldCanvases[c] != null) oldCanvases[c].gameObject.SetActive(false);
+                }
+                if (slot.buttonLabel != null)
+                {
+                    slot.buttonLabel.gameObject.SetActive(false);
                 }
 
-                Ray ray = new Ray(pcCam.transform.position, pcCam.transform.forward);
-                int hitCount = Physics.RaycastNonAlloc(ray, _pcRayHits, pcInteractDistance, ~0, QueryTriggerInteraction.Collide);
-                for (int i = 0; i < hitCount; i++)
+                // Ensure clean 3D trigger hitbox around the miniature tool for PC gaze & VR hover
+                var slotBtn = btnRoot.GetComponentInChildren<VRPomogatorSlotButton>(true);
+                if (slotBtn != null)
                 {
-                    var btn = _pcRayHits[i].collider.GetComponent<VRPomogatorSlotButton>();
-                    if (btn != null && btn.OwnerPomogator == this && btn.IsMenuToggle)
+                    var boxCol = slotBtn.GetComponent<BoxCollider>();
+                    if (boxCol != null)
                     {
-                        btn.Activate();
-                        return;
+                        boxCol.isTrigger = true;
+                        boxCol.center = Vector3.zero;
+                        boxCol.size = Vector3.one * 0.14f;
+                    }
+                    var sphCol = slotBtn.GetComponent<SphereCollider>();
+                    if (sphCol != null)
+                    {
+                        sphCol.isTrigger = true;
+                        sphCol.center = Vector3.zero;
+                        sphCol.radius = 0.085f;
+                    }
+                }
+
+                if (slot.grabbable == null) continue;
+
+                var pivotGo = new GameObject($"ToolPreviewPivot_{i}");
+                pivotGo.transform.SetParent(btnRoot, false);
+                pivotGo.transform.localPosition = Vector3.zero;
+                pivotGo.transform.localRotation = Quaternion.Euler(14f, -30f + i * 25f, 8f);
+
+                var modelRoot = new GameObject("ToolPreviewModel");
+                modelRoot.transform.SetParent(pivotGo.transform, false);
+                modelRoot.transform.localPosition = Vector3.zero;
+                modelRoot.transform.localRotation = Quaternion.identity;
+
+                if (CloneVisualMeshesOnly(slot.grabbable.transform, modelRoot.transform, out Bounds localBounds))
+                {
+                    Vector3 size = localBounds.size;
+                    float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+                    const float targetPreviewSize = 0.145f;
+                    float uniformScale = maxDim > 0.0005f ? (targetPreviewSize / maxDim) : 0.25f;
+                    modelRoot.transform.localScale = Vector3.one * uniformScale;
+                    modelRoot.transform.localPosition = -localBounds.center * uniformScale;
+                }
+
+                _previewPivots[i] = pivotGo.transform;
+                _previewRoots[i] = pivotGo;
+            }
+        }
+
+        private void DestroyRadialToolPreviews()
+        {
+            if (_previewRoots == null) return;
+            for (int i = 0; i < _previewRoots.Length; i++)
+            {
+                if (_previewRoots[i] != null)
+                {
+                    Destroy(_previewRoots[i]);
+                }
+            }
+            _previewRoots = null;
+            _previewPivots = null;
+        }
+
+        private static bool CloneVisualMeshesOnly(Transform sourceRoot, Transform destRoot, out Bounds combinedLocalBounds)
+        {
+            combinedLocalBounds = new Bounds(Vector3.zero, Vector3.zero);
+            bool hasBounds = false;
+            Matrix4x4 invRoot = sourceRoot.worldToLocalMatrix;
+
+            MeshFilter[] filters = sourceRoot.GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < filters.Length; i++)
+            {
+                MeshFilter mf = filters[i];
+                if (mf == null || mf.sharedMesh == null) continue;
+                MeshRenderer mr = mf.GetComponent<MeshRenderer>();
+                if (mr == null || !mr.enabled) continue;
+                if (!IsActiveRelativeToRoot(mf.transform, sourceRoot)) continue;
+                if (IsExcludedPreviewNode(mf.transform)) continue;
+
+                var copy = new GameObject(mf.name);
+                copy.transform.SetParent(destRoot, false);
+                Matrix4x4 rel = invRoot * mf.transform.localToWorldMatrix;
+                ApplyLocalMatrix(copy.transform, rel);
+
+                var newMf = copy.AddComponent<MeshFilter>();
+                newMf.sharedMesh = mf.sharedMesh;
+                var newMr = copy.AddComponent<MeshRenderer>();
+                newMr.sharedMaterials = mr.sharedMaterials;
+                newMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                newMr.receiveShadows = false;
+
+                EncapsulateMeshBounds(mf.sharedMesh.bounds, rel, ref combinedLocalBounds, ref hasBounds);
+            }
+
+            SkinnedMeshRenderer[] skinned = sourceRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            for (int i = 0; i < skinned.Length; i++)
+            {
+                SkinnedMeshRenderer smr = skinned[i];
+                if (smr == null || smr.sharedMesh == null || !smr.enabled) continue;
+                if (!IsActiveRelativeToRoot(smr.transform, sourceRoot)) continue;
+                if (IsExcludedPreviewNode(smr.transform)) continue;
+
+                var copy = new GameObject(smr.name);
+                copy.transform.SetParent(destRoot, false);
+                Matrix4x4 rel = invRoot * smr.transform.localToWorldMatrix;
+                ApplyLocalMatrix(copy.transform, rel);
+
+                var newMf = copy.AddComponent<MeshFilter>();
+                newMf.sharedMesh = smr.sharedMesh;
+                var newMr = copy.AddComponent<MeshRenderer>();
+                newMr.sharedMaterials = smr.sharedMaterials;
+                newMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                newMr.receiveShadows = false;
+
+                EncapsulateMeshBounds(smr.sharedMesh.bounds, rel, ref combinedLocalBounds, ref hasBounds);
+            }
+
+            return hasBounds;
+        }
+
+        private static bool IsActiveRelativeToRoot(Transform tr, Transform root)
+        {
+            Transform cur = tr;
+            while (cur != null && cur != root)
+            {
+                if (!cur.gameObject.activeSelf) return false;
+                cur = cur.parent;
+            }
+            return true;
+        }
+
+        private static bool IsExcludedPreviewNode(Transform tr)
+        {
+            if (tr.GetComponent<Canvas>() != null || tr.GetComponent<ParticleSystem>() != null || tr.GetComponent<LineRenderer>() != null)
+            {
+                return true;
+            }
+            string n = tr.name;
+            return n.IndexOf("Beam", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Cone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Halo", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Hologram", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Trigger", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Canvas", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static void ApplyLocalMatrix(Transform tr, Matrix4x4 m)
+        {
+            tr.localPosition = m.GetColumn(3);
+            Vector3 sx = m.GetColumn(0);
+            Vector3 sy = m.GetColumn(1);
+            Vector3 sz = m.GetColumn(2);
+            float scaleX = sx.magnitude;
+            float scaleY = sy.magnitude;
+            float scaleZ = sz.magnitude;
+            tr.localScale = new Vector3(scaleX, scaleY, scaleZ);
+            if (scaleX > 0.0001f && scaleY > 0.0001f && scaleZ > 0.0001f)
+            {
+                Vector3 fwd = sz / scaleZ;
+                Vector3 up = sy / scaleY;
+                if (fwd.sqrMagnitude > 0.0001f && up.sqrMagnitude > 0.0001f)
+                {
+                    tr.localRotation = Quaternion.LookRotation(fwd, up);
+                }
+            }
+        }
+
+        private static void EncapsulateMeshBounds(Bounds meshBounds, Matrix4x4 relMatrix, ref Bounds target, ref bool hasBounds)
+        {
+            Vector3 c = meshBounds.center;
+            Vector3 e = meshBounds.extents;
+            for (int x = -1; x <= 1; x += 2)
+            {
+                for (int y = -1; y <= 1; y += 2)
+                {
+                    for (int z = -1; z <= 1; z += 2)
+                    {
+                        Vector3 pt = relMatrix.MultiplyPoint3x4(new Vector3(c.x + e.x * x, c.y + e.y * y, c.z + e.z * z));
+                        if (!hasBounds)
+                        {
+                            target = new Bounds(pt, Vector3.zero);
+                            hasBounds = true;
+                        }
+                        else
+                        {
+                            target.Encapsulate(pt);
+                        }
                     }
                 }
             }
@@ -988,8 +1386,11 @@ namespace MicroRepair.VR
             {
                 Transform btnRoot = GetSlotButtonRoot(i);
                 if (btnRoot == null) continue;
-                Vector3 target = (i == _activeHoveredSlot) ? Vector3.one * hoveredScaleMultiplier : Vector3.one;
-                btnRoot.localScale = Vector3.Lerp(btnRoot.localScale, target, Time.deltaTime * 16f);
+                bool heldNow = toolSlots[i]?.grabbable != null &&
+                               toolSlots[i].grabbable.gameObject.activeInHierarchy &&
+                               toolSlots[i].grabbable.BeingHeld;
+                float mult = (i == _activeHoveredSlot) ? hoveredScaleMultiplier : (heldNow ? 0.72f : 1.0f);
+                btnRoot.localScale = Vector3.Lerp(btnRoot.localScale, Vector3.one * mult, Time.deltaTime * 16f);
             }
         }
 
@@ -1012,14 +1413,12 @@ namespace MicroRepair.VR
                 : r.transform;
         }
 
-        private static bool WasVrConfirmPressed(ControllerHand hand)
+        private static bool WasVrGripPressed(ControllerHand hand)
         {
             if (InputBridge.Instance == null) return false;
-            bool rightConfirm = InputBridge.Instance.RightTriggerDown || InputBridge.Instance.RightGripDown;
-            bool leftConfirm = InputBridge.Instance.LeftTriggerDown || InputBridge.Instance.LeftGripDown;
-            if (hand == ControllerHand.Right) return rightConfirm;
-            if (hand == ControllerHand.Left) return leftConfirm;
-            return rightConfirm || leftConfirm;
+            if (hand == ControllerHand.Right) return InputBridge.Instance.RightGripDown;
+            if (hand == ControllerHand.Left) return InputBridge.Instance.LeftGripDown;
+            return false;
         }
 
         private bool IsHoldingAnyManagedTool()
