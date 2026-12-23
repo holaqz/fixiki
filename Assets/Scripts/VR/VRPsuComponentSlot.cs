@@ -43,6 +43,7 @@ namespace MicroRepair.VR
         private VRPsuComponentPart _seatedPart;
         private float _twistDegrees;
         private bool _wasLocked;
+        private bool _permanentlyLocked;
         private int _lastDetentIndex;
 
         private Grabber _twistGrabber;
@@ -64,15 +65,28 @@ namespace MicroRepair.VR
         public VRPsuComponentPart SeatedPart => _seatedPart;
         public float TwistDegrees => _twistDegrees;
         public bool IsOccupied => _seatedPart != null;
+        public bool IsPermanentlyLocked => _permanentlyLocked;
         public bool IsLocked => IsOccupied && (slotKind == PsuSlotKind.ResistorClips || _twistDegrees >= requiredTwistDegrees - 5f);
 
         private void Awake()
         {
             float minRadius = slotKind == PsuSlotKind.ScrewInCapacitor ? 0.42f : 0.34f;
             if (snapRadius < minRadius) snapRadius = minRadius;
+            if (pullOutDistance < 0.20f) pullOutDistance = 0.20f;
             _ringMpb = new MaterialPropertyBlock();
             UpdateGhostVisibility();
             ApplyRingVisual(IdleRingColor, 0.2f, force: true);
+        }
+
+        public void LockPermanently()
+        {
+            _permanentlyLocked = true;
+            if (_seatedPart != null && _seatedPart.Grabbable != null)
+            {
+                if (_seatedPart.Grabbable.BeingHeld) _seatedPart.Grabbable.DropItem(false, true);
+                _seatedPart.Grabbable.enabled = false;
+            }
+            UpdateRingVisual(force: true);
         }
 
         private void Update()
@@ -136,7 +150,7 @@ namespace MicroRepair.VR
 
         public void EjectPart(bool pushOut = true)
         {
-            if (_seatedPart == null) return;
+            if (_seatedPart == null || _permanentlyLocked) return;
             VRPsuComponentPart part = _seatedPart;
             _seatedPart = null;
             _twistDegrees = 0f;
@@ -248,7 +262,12 @@ namespace MicroRepair.VR
             Grabbable grab = part.Grabbable;
             if (grab != null)
             {
-                // Keep enabled so player can pull resistor out or twist/unscrew capacitor
+                // Release from player hand on snap so VR doesn't immediately ping-pong eject past pullOutDistance
+                if (grab.BeingHeld)
+                {
+                    grab.DropItem(false, true);
+                }
+                // Keep enabled so player can re-grip to pull resistor out or twist/unscrew capacitor
                 grab.enabled = true;
                 grab.ForceDisableKinematicOnDrop = true;
             }
@@ -287,6 +306,7 @@ namespace MicroRepair.VR
 
         private void UpdateSeatedVRInteraction()
         {
+            if (_permanentlyLocked) return;
             Grabbable grab = _seatedPart.Grabbable;
             if (grab == null || !grab.BeingHeld)
             {
@@ -433,6 +453,7 @@ namespace MicroRepair.VR
 
         private void HandlePcInput()
         {
+            if (_permanentlyLocked) return;
             Camera cam = Camera.main;
             if (cam == null) return;
             if (!IsAimingAtSlot(cam)) return;

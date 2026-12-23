@@ -76,6 +76,45 @@ namespace MicroRepair.VR
             RefreshLabel();
         }
 
+        private void OnEnable()
+        {
+            if (hingedDoor == null) hingedDoor = GetComponent<VRHingedDoor>();
+            if (hingedDoor != null)
+            {
+                hingedDoor.OnLockedInteractAttempt -= HandleLockedDoorInteractAttempt;
+                hingedDoor.OnLockedInteractAttempt += HandleLockedDoorInteractAttempt;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (hingedDoor != null)
+            {
+                hingedDoor.OnLockedInteractAttempt -= HandleLockedDoorInteractAttempt;
+            }
+        }
+
+        private void HandleLockedDoorInteractAttempt()
+        {
+            if (IsOpened) return;
+            if (UnscrewedCount >= 4 && IsElectromagneticallyLocked)
+            {
+                ProceduralAudio.Instance.PlayErrorBuzz();
+                VRHaptics.PulseBoth(0.55f, 0.35f, 0.10f);
+                TriggerJamWobble(null);
+                PCRepairGameManager.Instance?.NotifyRepairProgress(
+                    "Винты сняты, но люк держит электрозамок — восстанови цепь БП!", true);
+            }
+            else if (UnscrewedCount < 4)
+            {
+                ProceduralAudio.Instance.PlayErrorBuzz();
+                VRHaptics.PulseBoth(0.45f, 0.30f, 0.08f);
+                TriggerJamWobble(null);
+                PCRepairGameManager.Instance?.NotifyRepairProgress(
+                    $"Сначала открути винты люка ({UnscrewedCount}/4)!", true);
+            }
+        }
+
         public void Configure(
             string title,
             VRScrew[] panelScrews,
@@ -129,7 +168,18 @@ namespace MicroRepair.VR
 
             if (!IsOpened && UnscrewedCount >= 4)
             {
-                OpenPanel();
+                if (IsElectromagneticallyLocked)
+                {
+                    TriggerJamWobble(removed);
+                    ProceduralAudio.Instance.PlayErrorBuzz();
+                    VRHaptics.PulseBoth(0.55f, 0.35f, 0.10f);
+                    PCRepairGameManager.Instance?.NotifyRepairProgress(
+                        "Винты сняты, но люк держит электрозамок — восстанови цепь БП!", true);
+                }
+                else
+                {
+                    OpenPanel();
+                }
             }
         }
 
@@ -295,8 +345,13 @@ namespace MicroRepair.VR
             IsElectromagneticallyLocked = locked;
             CacheBoltPos();
             ApplyElectroLockVisuals(instant: false);
+            RefreshLabel();
 
-            if (playFeedback)
+            if (!locked && !IsOpened && UnscrewedCount >= 4)
+            {
+                OpenPanel();
+            }
+            else if (playFeedback)
             {
                 if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
                 VRHaptics.PulseBoth(0.60f, 0.50f, 0.12f);
@@ -366,9 +421,18 @@ namespace MicroRepair.VR
         private void RefreshLabel()
         {
             if (statusLabel == null) return;
-            statusLabel.text = IsOpened
-                ? $"{panelTitle}\nОТКРЫТО ✓"
-                : $"{panelTitle}\nВинты: {UnscrewedCount}/4";
+            if (IsOpened)
+            {
+                statusLabel.text = $"{panelTitle}\nОТКРЫТО ✓";
+            }
+            else if (UnscrewedCount >= 4 && IsElectromagneticallyLocked)
+            {
+                statusLabel.text = $"{panelTitle}\nЭлектрозамок (цепь БП)";
+            }
+            else
+            {
+                statusLabel.text = $"{panelTitle}\nВинты: {UnscrewedCount}/4";
+            }
         }
     }
 }

@@ -19,6 +19,7 @@ namespace MicroRepair.VR
         [SerializeField] private Renderer ledRenderer;
         [SerializeField] private Vector3 unlatchedLocalEuler = new Vector3(108f, 0f, 0f);
         [SerializeField] private float dwellToUnlatchSeconds = 0.08f;
+        [SerializeField] private float dwellToRelatchSeconds = 0.18f;
 
         private Quaternion _closedRot = Quaternion.identity;
         private bool _closedRotCached;
@@ -29,6 +30,8 @@ namespace MicroRepair.VR
         private float _touchEnterTime;
         private float _lastTouchStayTime = -10f;
         private float _hoverUntilTime = -1f;
+        private float _relatchBlockedUntil = -1f;
+        private float _lastOpenHintTime = -10f;
         private bool _hoverVisualApplied;
 
         private static readonly Color LockedLedColor = new Color(1.00f, 0.62f, 0.12f);
@@ -40,6 +43,7 @@ namespace MicroRepair.VR
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public bool IsUnlatched { get; private set; }
+        public bool CanRelatchNow => IsUnlatched && Time.unscaledTime >= _relatchBlockedUntil && owner != null && owner.CanRelatchToEvacuate;
         public int LatchIndex => latchIndex;
         public VRSupplyContainerController Owner => owner;
 
@@ -62,10 +66,18 @@ namespace MicroRepair.VR
 
         private void Update()
         {
-            if (IsUnlatched) return;
+            if (IsUnlatched && !CanRelatchNow)
+            {
+                if (_hoverVisualApplied)
+                {
+                    _hoverVisualApplied = false;
+                    ApplyVisualState(hovered: false);
+                }
+                return;
+            }
 
             bool hovered = Time.unscaledTime <= _hoverUntilTime;
-            if (hovered != _hoverVisualApplied)
+            if (hovered != _hoverVisualApplied || CanRelatchNow)
             {
                 _hoverVisualApplied = hovered;
                 ApplyVisualState(hovered);
@@ -79,7 +91,12 @@ namespace MicroRepair.VR
 
         private void OnTriggerEnter(Collider other)
         {
-            if (IsUnlatched || !IsHandCollider(other)) return;
+            if (!IsHandCollider(other)) return;
+            if (IsUnlatched && !CanRelatchNow)
+            {
+                NotifyOpenModeReturnHint();
+                return;
+            }
             _touchingHandCollider = other;
             _touchEnterTime = Time.unscaledTime;
             _lastTouchStayTime = Time.unscaledTime;
@@ -87,13 +104,15 @@ namespace MicroRepair.VR
             ControllerHand hand = ResolveHand(other);
             if (IsHandConfirmPressed(hand))
             {
-                Unlatch(hand);
+                if (!IsUnlatched) Unlatch(hand);
+                else if (CanRelatchNow) Relatch(hand);
             }
         }
 
         private void OnTriggerStay(Collider other)
         {
-            if (IsUnlatched || !IsHandCollider(other)) return;
+            if (!IsHandCollider(other)) return;
+            if (IsUnlatched && !CanRelatchNow) return;
             if (_touchingHandCollider != other)
             {
                 _touchingHandCollider = other;
@@ -102,9 +121,19 @@ namespace MicroRepair.VR
             _lastTouchStayTime = Time.unscaledTime;
 
             ControllerHand hand = ResolveHand(other);
-            if (IsHandConfirmPressed(hand) || Time.unscaledTime - _touchEnterTime >= dwellToUnlatchSeconds)
+            if (!IsUnlatched)
             {
-                Unlatch(hand);
+                if (IsHandConfirmPressed(hand) || Time.unscaledTime - _touchEnterTime >= dwellToUnlatchSeconds)
+                {
+                    Unlatch(hand);
+                }
+            }
+            else if (CanRelatchNow)
+            {
+                if (IsHandConfirmPressed(hand) || Time.unscaledTime - _touchEnterTime >= dwellToRelatchSeconds)
+                {
+                    Relatch(hand);
+                }
             }
         }
 
@@ -138,7 +167,7 @@ namespace MicroRepair.VR
 
         public void SetPcHover()
         {
-            if (IsUnlatched) return;
+            if (IsUnlatched && !CanRelatchNow) return;
             _hoverUntilTime = Time.unscaledTime + 0.14f;
         }
 
@@ -146,6 +175,7 @@ namespace MicroRepair.VR
         {
             if (IsUnlatched) return;
             IsUnlatched = true;
+            _relatchBlockedUntil = Time.unscaledTime + 0.45f;
             _touchingHandCollider = null;
             _hoverVisualApplied = false;
             CacheClosedRot();
@@ -180,9 +210,69 @@ namespace MicroRepair.VR
             owner?.NotifyLatchOpened(latchIndex);
         }
 
+        public void Relatch(ControllerHand hand)
+        {
+            if (!IsUnlatched) return;
+            IsUnlatched = false;
+            _touchingHandCollider = null;
+            _hoverVisualApplied = false;
+            _hoverUntilTime = -1f;
+            CacheClosedRot();
+
+            if (_animRoutine != null) StopCoroutine(_animRoutine);
+            if (gameObject.activeInHierarchy && leverPivot != null)
+            {
+                _animRoutine = StartCoroutine(RelatchAnimRoutine());
+            }
+            else if (leverPivot != null)
+            {
+                leverPivot.localRotation = _closedRot;
+            }
+
+            ApplyVisualState(hovered: false);
+
+            if (ProceduralAudio.HasInstance)
+            {
+                ProceduralAudio.Instance.PlayRatchet();
+                ProceduralAudio.Instance.PlayClick();
+            }
+
+            if (hand != ControllerHand.None)
+            {
+                VRHaptics.Pulse(hand, 0.75f, 0.65f, 0.06f);
+            }
+            else
+            {
+                VRHaptics.PulseBoth(0.55f, 0.45f, 0.06f);
+            }
+
+            owner?.NotifyLatchClosed(latchIndex);
+        }
+
+        public void ForceOpenVisualWithoutNotify()
+        {
+            IsUnlatched = true;
+            _relatchBlockedUntil = Time.unscaledTime + 0.45f;
+            _touchingHandCollider = null;
+            _hoverUntilTime = -1f;
+            _hoverVisualApplied = false;
+            if (_animRoutine != null)
+            {
+                StopCoroutine(_animRoutine);
+                _animRoutine = null;
+            }
+            CacheClosedRot();
+            if (leverPivot != null)
+            {
+                leverPivot.localRotation = _closedRot * Quaternion.Euler(unlatchedLocalEuler);
+            }
+            ApplyVisualState(hovered: false);
+        }
+
         public void ResetLatch()
         {
             IsUnlatched = false;
+            _relatchBlockedUntil = -1f;
             _touchingHandCollider = null;
             _hoverUntilTime = -1f;
             _hoverVisualApplied = false;
@@ -237,14 +327,47 @@ namespace MicroRepair.VR
             _animRoutine = null;
         }
 
+        private IEnumerator RelatchAnimRoutine()
+        {
+            Quaternion startRot = leverPivot.localRotation;
+            const float snapDur = 0.14f;
+            float elapsed = 0f;
+            while (elapsed < snapDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / snapDur);
+                t = t * t * (3f - 2f * t);
+                leverPivot.localRotation = Quaternion.Slerp(startRot, _closedRot, t);
+                yield return null;
+            }
+            leverPivot.localRotation = _closedRot;
+            _animRoutine = null;
+        }
+
+        private void NotifyOpenModeReturnHint()
+        {
+            if (owner == null || !owner.IsDelivered || !owner.IsOpened) return;
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr != null && mgr.IsSealedOrder) return;
+            if (owner.HingedDoor != null && Mathf.Abs(owner.HingedDoor.CurrentAngle) > 6f) return;
+            if (Time.unscaledTime - _lastOpenHintTime < 2.5f) return;
+            _lastOpenHintTime = Time.unscaledTime;
+            mgr?.NotifyRepairProgress("Переключись в Мастера и достань капсулу ЗИП из ПК!");
+        }
+
         private void ApplyVisualState(bool hovered)
         {
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
 
+            bool pulseRelatch = CanRelatchNow;
             if (ledRenderer != null)
             {
-                Color ledCol = IsUnlatched ? UnlockedLedColor : LockedLedColor;
-                float boost = IsUnlatched ? 1.8f : (hovered ? 1.9f : 1.0f);
+                Color ledCol = pulseRelatch
+                    ? new Color(1.00f, 0.72f, 0.16f)
+                    : (IsUnlatched ? UnlockedLedColor : LockedLedColor);
+                float boost = pulseRelatch
+                    ? (1.1f + 0.7f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5.2f)))
+                    : (IsUnlatched ? 1.8f : (hovered ? 1.9f : 1.0f));
                 ledRenderer.GetPropertyBlock(_mpb);
                 _mpb.SetColor(BaseColorId, ledCol);
                 _mpb.SetColor(ColorId, ledCol);
@@ -254,9 +377,9 @@ namespace MicroRepair.VR
 
             if (leverRenderer != null)
             {
-                Color levCol = IsUnlatched
-                    ? new Color(0.28f, 0.72f, 0.42f)
-                    : (hovered ? LeverHoverColor : LeverBaseColor);
+                Color levCol = hovered
+                    ? LeverHoverColor
+                    : (IsUnlatched ? new Color(0.28f, 0.72f, 0.42f) : LeverBaseColor);
                 float boost = hovered ? 0.55f : 0.12f;
                 leverRenderer.GetPropertyBlock(_mpb);
                 _mpb.SetColor(BaseColorId, levCol);

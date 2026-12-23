@@ -53,8 +53,9 @@ namespace MicroRepair.VR
         [SerializeField] private float stunDuration = 24f;
         [SerializeField] private float cooldownMin = 22f;
         [SerializeField] private float cooldownMax = 32f;
-        [SerializeField] private float handSlapRadius = 0.62f;
+        [SerializeField] private float handSlapRadius = 0.46f;
         [SerializeField] private float handSlapMinSpeed = 1.45f;
+        [SerializeField] private float handSlapMinAccel = 4.0f;
         [SerializeField] private float throwImpactMinSpeed = 1.20f;
 
         private VRSaboteurDirector _director;
@@ -108,10 +109,30 @@ namespace MicroRepair.VR
         private bool _hasPrevRigPos;
         private readonly List<Grabber> _grabbers = new List<Grabber>();
         private readonly List<Vector3> _prevHandLocalPos = new List<Vector3>();
+        private readonly List<float> _prevHandRelSpeed = new List<float>();
+        private readonly List<float> _handRecentPeakAccel = new List<float>();
+        private readonly List<float> _handRecentPeakAccelUntil = new List<float>();
+        private static readonly List<VRSaboteurBot> _allBots = new List<VRSaboteurBot>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticBots()
+        {
+            _allBots.Clear();
+        }
+
+        private readonly Collider[] _bodyOverlapBuf = new Collider[16];
+        private readonly RaycastHit[] _castHitBuf = new RaycastHit[16];
         private float _nextGrabberScanTime;
         private float _lastScareTime = -10f;
         private float _walkAnimPhase;
         private float _probedSlowUntil = -10f;
+        private float _actualMoveSpeed;
+        private Vector3 _prevFrameWorldPos;
+        private bool _hasPrevFrameWorldPos;
+        private float _avoidSign = 1f;
+        private float _avoidSignUntil = -10f;
+        private Vector3 _smoothedFacingDir;
+        private Vector3 _currentPatrolGoal;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -140,10 +161,10 @@ namespace MicroRepair.VR
         public void OnFingerProbeComplete(out string pomagatorFace, out Color feedbackColor, out bool isFaulty, out string statusMessage)
         {
             TriggerElectricStun(stunDuration);
-            pomagatorFace = "⚡ СТАН";
+            pomagatorFace = string.Empty;
             feedbackColor = new Color(0.18f, 0.90f, 1.0f);
             isFaulty = false;
-            statusMessage = "Микроробот перегружен! Можно бросить в портал утилизации.";
+            statusMessage = string.Empty;
         }
 
         public void Initialize(VRSaboteurDirector director, VRSaboteurWaypointGraph graph, int floorIndex, Vector3 spawnPos)
@@ -156,6 +177,7 @@ namespace MicroRepair.VR
             transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
 
             BuildVisualAndComponents();
+            IgnoreCollisionsWithOtherBots();
 
             _state = SaboteurBotState.Patrol;
             _stateTimer = 0f;
@@ -165,8 +187,31 @@ namespace MicroRepair.VR
             ChooseNextPatrolPoint();
         }
 
+        private void OnEnable()
+        {
+            if (!_allBots.Contains(this)) _allBots.Add(this);
+            IgnoreCollisionsWithOtherBots();
+        }
+
+        private void OnDisable()
+        {
+            _allBots.Remove(this);
+        }
+
+        private void IgnoreCollisionsWithOtherBots()
+        {
+            if (_col == null) return;
+            for (int i = 0; i < _allBots.Count; i++)
+            {
+                VRSaboteurBot other = _allBots[i];
+                if (other == null || other == this || other._col == null) continue;
+                Physics.IgnoreCollision(_col, other._col, true);
+            }
+        }
+
         private void OnDestroy()
         {
+            _allBots.Remove(this);
             _isDestroying = true;
             // Safely release carried item without raycasting during scene teardown
             if (_carriedItem != null && !_carriedItem.BeingHeld)
@@ -223,8 +268,10 @@ namespace MicroRepair.VR
             {
                 if (_carriedItem.BeingHeld)
                 {
+                    Vector3 threatPos = _carriedItem.transform.position;
+                    _carriedItem.ForceDisableKinematicOnDrop = true;
                     ClearCarriedItemRefs(restorePhysics: false);
-                    TriggerScareOff(_carriedItem.transform.position);
+                    TriggerScareOff(threatPos);
                 }
                 else if (_carryAnchor != null)
                 {
@@ -290,7 +337,9 @@ namespace MicroRepair.VR
             ReleaseTargetReservation();
             if (_carriedItem != null)
             {
-                DropCarriedItemSafely((transform.position - threatPos).normalized * 1.1f + Vector3.up * 0.9f);
+                // Drop carried item right where the bot was hit (zero fling impulse)
+                Vector3 dropHere = new Vector3(transform.position.x, transform.position.y + 0.26f, transform.position.z);
+                DropCarriedItemSafely(Vector3.zero, exactPos: dropHere);
             }
 
             if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayBotFlee();
@@ -634,6 +683,28 @@ namespace MicroRepair.VR
             _stateTimer -= Time.deltaTime;
             if (_stateTimer <= 0f)
             {
+                // If left inside a CLOSED supply capsule and not disposed yet, keep waiting until opened/disposed
+                VRSupplyContainerController capsule = FindFirstObjectByType<VRSupplyContainerController>(FindObjectsInactive.Exclude);
+                bool insideCapsule = false;
+                Vector3 capsuleExitPos = Vector3.zero;
+                if (capsule != null && capsule.gameObject.activeInHierarchy)
+                {
+                    Vector3 lp = capsule.transform.InverseTransformPoint(transform.position);
+                    float horizR = Mathf.Sqrt(lp.x * lp.x + lp.z * lp.z);
+                    if (horizR <= 1.2f && lp.y >= -0.35f && lp.y <= 2.0f)
+                    {
+                        insideCapsule = true;
+                        bool doorClosed = capsule.HingedDoor != null && Mathf.Abs(capsule.HingedDoor.CurrentAngle) <= 6f;
+                        if (doorClosed)
+                        {
+                            _stateTimer = 0.5f;
+                            return;
+                        }
+                        capsuleExitPos = capsule.transform.TransformPoint(new Vector3(0f, 0f, -1.85f));
+                        capsuleExitPos.y = transform.position.y;
+                    }
+                }
+
                 // Recover upright on current floor
                 if (_rb != null)
                 {
@@ -662,6 +733,18 @@ namespace MicroRepair.VR
                 _stateTimer = Random.Range(12f, 18f);
                 SetVisorColor(new Color(0.95f, 0.18f, 0.14f), 1.2f);
                 ChooseNextPatrolPoint();
+
+                if (insideCapsule)
+                {
+                    capsuleExitPos.y = upright.y;
+                    if (_graph != null && _graph.TrySampleGround(capsuleExitPos + Vector3.up * 1.2f, 3.2f, _graph.WalkableMask, transform, out Vector3 eg, upright.y, 0.9f))
+                    {
+                        capsuleExitPos.y = eg.y;
+                    }
+                    _path.Insert(0, capsuleExitPos);
+                    _pathIdx = 0;
+                    _stuckTimer = 0f;
+                }
             }
         }
 
@@ -686,6 +769,25 @@ namespace MicroRepair.VR
             bool allowNorth = _director == null || _director.IsNorthOpen;
             bool allowPsu = _director == null || _director.IsPsuDoorOpen;
             Vector3 goal = _graph.GetRandomPatrolPoint(_floorIndex, allowNorth, allowPsu, transform.position, 2.5f);
+            // Spread patrol destinations away from other bots on the same floor so they don't crowd the same waypoint
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                bool crowded = false;
+                for (int i = 0; i < _allBots.Count; i++)
+                {
+                    VRSaboteurBot other = _allBots[i];
+                    if (other == null || other == this || other.IsDisposed || other._floorIndex != _floorIndex) continue;
+                    if (Vector3.Distance(goal, other.transform.position) < 2.4f ||
+                        (other._currentPatrolGoal != Vector3.zero && Vector3.Distance(goal, other._currentPatrolGoal) < 2.4f))
+                    {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (!crowded) break;
+                goal = _graph.GetRandomPatrolPoint(_floorIndex, allowNorth, allowPsu, goal, 3.0f);
+            }
+            _currentPatrolGoal = goal;
             SetPathTo(goal, allowNorth, allowPsu);
         }
 
@@ -734,28 +836,61 @@ namespace MicroRepair.VR
             }
 
             Vector3 moveDir = flatDiff / flatDist;
+            Vector3 botAvoid = ComputeBotAvoidance(curPos, moveDir, out bool stronglyCrowded);
+            if (botAvoid.sqrMagnitude > 0.0001f)
+            {
+                Vector3 blended = stronglyCrowded ? (moveDir * 0.25f + botAvoid) : (moveDir + botAvoid);
+                blended.y = 0f;
+                if (blended.sqrMagnitude > 0.0001f)
+                {
+                    moveDir = blended.normalized;
+                }
+            }
+
             float effectiveSpeed = Time.time < _probedSlowUntil ? speed * 0.30f : speed;
-            float step = Mathf.Min(effectiveSpeed * Time.deltaTime, flatDist);
+            float step = Mathf.Min(effectiveSpeed * Time.deltaTime, Mathf.Max(flatDist, stronglyCrowded ? 0.35f : 0f));
             int mask = _graph != null ? _graph.WalkableMask : Physics.DefaultRaycastLayers;
 
-            // Wall collision + slide
-            Vector3 castStart = curPos + Vector3.up * 0.36f;
-            if (Physics.SphereCast(castStart, 0.28f, moveDir, out RaycastHit wallHit, step + 0.16f, mask, QueryTriggerInteraction.Ignore))
+            // Dual-height wall collision + slide + hysteresis-stabilized angular escape probe
+            if (IsBlockedHorizontal(curPos, moveDir, step + 0.14f, mask, out RaycastHit wallHit))
             {
-                if (!VRSaboteurWaypointGraph.IsIgnoredWalkCollider(wallHit.transform) && wallHit.normal.y < 0.55f)
+                Vector3 slide = Vector3.ProjectOnPlane(moveDir, wallHit.normal);
+                slide.y = 0f;
+                bool foundAlt = false;
+                if (slide.sqrMagnitude > 0.02f)
                 {
-                    Vector3 slide = Vector3.ProjectOnPlane(moveDir, wallHit.normal);
-                    slide.y = 0f;
-                    if (slide.sqrMagnitude > 0.02f)
+                    Vector3 slideDir = slide.normalized;
+                    if (!IsBlockedHorizontal(curPos, slideDir, step + 0.14f, mask, out _))
                     {
-                        moveDir = slide.normalized;
-                        step *= 0.65f;
-                    }
-                    else
-                    {
-                        step = 0f;
+                        moveDir = slideDir;
+                        step *= 0.78f;
+                        foundAlt = true;
                     }
                 }
+
+                if (!foundAlt)
+                {
+                    // Prefer the previously chosen avoidance side for 0.65s to prevent left/right jitter
+                    float s = Time.time < _avoidSignUntil ? _avoidSign : 1f;
+                    float[] probeAngles = { 45f * s, -45f * s, 90f * s, -90f * s, 135f * s, -135f * s };
+                    for (int a = 0; a < probeAngles.Length; a++)
+                    {
+                        Vector3 altDir = Quaternion.Euler(0f, probeAngles[a], 0f) * moveDir;
+                        if (IsBlockedHorizontal(curPos, altDir, step + 0.18f, mask, out _)) continue;
+                        Vector3 testNext = curPos + altDir * Mathf.Max(step, 0.22f);
+                        if (_graph == null || _graph.TrySampleGround(testNext + Vector3.up * 0.65f, 1.8f, mask, transform, out _, curPos.y, 0.55f))
+                        {
+                            moveDir = altDir;
+                            step *= 0.75f;
+                            _avoidSign = probeAngles[a] >= 0f ? 1f : -1f;
+                            _avoidSignUntil = Time.time + 0.65f;
+                            foundAlt = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!foundAlt) step = 0f;
             }
 
             Vector3 nextPos = curPos + moveDir * step;
@@ -768,19 +903,31 @@ namespace MicroRepair.VR
                 hasGround = true;
             }
 
-            if (hasGround)
+            bool pathClear = step > 0.001f
+                && !IsBlockedHorizontal(curPos, moveDir, step + 0.14f, mask, out _)
+                && !IsBodyOverlappingObstacle(nextPos, mask);
+
+            bool actuallyMoved = false;
+            if (hasGround && pathClear)
             {
                 transform.position = nextPos;
+                actuallyMoved = true;
             }
 
-            // Smooth facing
-            if (moveDir.sqrMagnitude > 0.01f)
+            // Smooth facing only along actual or stably-filtered direction (prevents rotational jitter when blocked)
+            if (actuallyMoved && moveDir.sqrMagnitude > 0.01f)
             {
-                Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 8f);
+                _smoothedFacingDir = _smoothedFacingDir.sqrMagnitude < 0.01f
+                    ? moveDir
+                    : Vector3.Slerp(_smoothedFacingDir, moveDir, Mathf.Clamp01(Time.deltaTime * 10f)).normalized;
+                if (_smoothedFacingDir.sqrMagnitude > 0.01f)
+                {
+                    Quaternion targetRot = Quaternion.LookRotation(_smoothedFacingDir, Vector3.up);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 8f);
+                }
             }
 
-            // Stuck watchdog
+            // Stuck watchdog (abort cleanly — never blind-teleport into floor geometry)
             if (Vector3.Distance(transform.position, _lastProgressPos) > 0.25f)
             {
                 _lastProgressPos = transform.position;
@@ -797,6 +944,120 @@ namespace MicroRepair.VR
             }
 
             return FollowResult.Moving;
+        }
+
+        private Vector3 ComputeBotAvoidance(Vector3 curPos, Vector3 desiredDir, out bool stronglyCrowded)
+        {
+            stronglyCrowded = false;
+            const float avoidRadius = 1.45f;
+            const float hardRadius = 0.85f;
+            Vector3 steer = Vector3.zero;
+
+            for (int i = 0; i < _allBots.Count; i++)
+            {
+                VRSaboteurBot other = _allBots[i];
+                if (other == null || other == this || other.IsDisposed || !other.gameObject.activeInHierarchy) continue;
+                if (Mathf.Abs(other.transform.position.y - curPos.y) > 1.2f) continue;
+
+                Vector3 away = curPos - other.transform.position;
+                away.y = 0f;
+                float dist = away.magnitude;
+                if (dist >= avoidRadius) continue;
+
+                Vector3 awayDir;
+                if (dist > 0.01f)
+                {
+                    awayDir = away / dist;
+                }
+                else
+                {
+                    // Deterministic tie-breaker if two bots ever end up at the exact same spot
+                    float angle = (GetInstanceID() & 1) == 0 ? 0f : 180f;
+                    awayDir = Quaternion.Euler(0f, angle, 0f) * Vector3.right;
+                }
+
+                float weight = 1f - (dist / avoidRadius);
+                // Soft repulsion away from the other bot
+                steer += awayDir * (weight * 1.4f);
+
+                // Consistent right-hand passing rule: both oncoming bots steer to their own right and pass cleanly
+                Vector3 toOtherDir = -awayDir;
+                Vector3 rightPass = Vector3.Cross(Vector3.up, toOtherDir).normalized;
+                float headOn = Vector3.Dot(desiredDir, toOtherDir);
+                if (headOn > -0.2f || dist < hardRadius)
+                {
+                    steer += rightPass * (weight * 1.25f);
+                }
+
+                if (dist < hardRadius)
+                {
+                    stronglyCrowded = true;
+                    steer += awayDir * ((1f - dist / hardRadius) * 2.2f);
+                }
+            }
+
+            return steer;
+        }
+
+        private bool IsBlockedHorizontal(Vector3 basePos, Vector3 dir, float dist, int mask, out RaycastHit blockingHit)
+        {
+            // NonAlloc dual-height SphereCast ignores self, other bots, grabbables, and player without being blinded by them
+            if (SphereCastBlocking(basePos + Vector3.up * 0.20f, 0.22f, dir, dist, mask, out RaycastHit hitLow))
+            {
+                blockingHit = hitLow;
+                return true;
+            }
+            if (SphereCastBlocking(basePos + Vector3.up * 0.40f, 0.26f, dir, dist, mask, out RaycastHit hitHigh))
+            {
+                blockingHit = hitHigh;
+                return true;
+            }
+            blockingHit = default;
+            return false;
+        }
+
+        private bool SphereCastBlocking(Vector3 origin, float radius, Vector3 dir, float dist, int mask, out RaycastHit closestBlocking)
+        {
+            int count = Physics.SphereCastNonAlloc(origin, radius, dir, _castHitBuf, dist, mask, QueryTriggerInteraction.Ignore);
+            float bestDist = float.MaxValue;
+            bool found = false;
+            closestBlocking = default;
+
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit h = _castHitBuf[i];
+                if (h.collider == null) continue;
+                Transform tr = h.transform;
+                if (tr == transform || tr.IsChildOf(transform)) continue;
+                if (VRSaboteurWaypointGraph.IsIgnoredWalkCollider(tr)) continue;
+                if (h.normal.y >= 0.55f) continue;
+                if (h.distance < bestDist)
+                {
+                    bestDist = h.distance;
+                    closestBlocking = h;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        private bool IsBodyOverlappingObstacle(Vector3 basePos, int mask)
+        {
+            Vector3 p0 = basePos + Vector3.up * 0.22f;
+            Vector3 p1 = basePos + Vector3.up * 0.46f;
+            int count = Physics.OverlapCapsuleNonAlloc(p0, p1, 0.25f, _bodyOverlapBuf, mask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                Collider col = _bodyOverlapBuf[i];
+                if (col == null) continue;
+                Transform tr = col.transform;
+                if (tr == transform || tr.IsChildOf(transform)) continue;
+                if (VRSaboteurWaypointGraph.IsIgnoredWalkCollider(tr)) continue;
+                // Ignore flat floor surfaces directly beneath feet
+                if (col.bounds.max.y <= basePos.y + 0.07f) continue;
+                return true;
+            }
+            return false;
         }
 
         private bool HasClearLineOfSight(Vector3 goalWorldPos)
@@ -820,6 +1081,9 @@ namespace MicroRepair.VR
                 _nextGrabberScanTime = Time.unscaledTime + 2.0f;
                 _grabbers.Clear();
                 _prevHandLocalPos.Clear();
+                _prevHandRelSpeed.Clear();
+                _handRecentPeakAccel.Clear();
+                _handRecentPeakAccelUntil.Clear();
                 var found = FindObjectsByType<Grabber>(FindObjectsInactive.Include, FindObjectsSortMode.None);
                 for (int i = 0; i < found.Length; i++)
                 {
@@ -829,6 +1093,9 @@ namespace MicroRepair.VR
                         if (_playerRigRoot == null) _playerRigRoot = found[i].transform.root;
                         Vector3 rel = _playerRigRoot != null ? _playerRigRoot.InverseTransformPoint(found[i].transform.position) : found[i].transform.position;
                         _prevHandLocalPos.Add(rel);
+                        _prevHandRelSpeed.Add(0f);
+                        _handRecentPeakAccel.Add(0f);
+                        _handRecentPeakAccelUntil.Add(-1f);
                     }
                 }
             }
@@ -842,6 +1109,9 @@ namespace MicroRepair.VR
                     {
                         if (_grabbers[i] != null)
                             _prevHandLocalPos[i] = _playerRigRoot.InverseTransformPoint(_grabbers[i].transform.position);
+                        _prevHandRelSpeed[i] = 0f;
+                        _handRecentPeakAccel[i] = 0f;
+                        _handRecentPeakAccelUntil[i] = -1f;
                     }
                 }
                 _prevRigPos = _playerRigRoot.position;
@@ -849,6 +1119,8 @@ namespace MicroRepair.VR
             }
 
             float dt = Mathf.Max(0.001f, Time.deltaTime);
+            float now = Time.unscaledTime;
+            Vector3 botCenterWorld = transform.position + Vector3.up * 0.25f;
             for (int i = 0; i < _grabbers.Count; i++)
             {
                 Grabber g = _grabbers[i];
@@ -856,13 +1128,34 @@ namespace MicroRepair.VR
 
                 // Rig-local space ignores both smooth walking AND snap/smooth rig rotation
                 Vector3 relNow = _playerRigRoot != null ? _playerRigRoot.InverseTransformPoint(g.transform.position) : g.transform.position;
-                float relSpeed = (relNow - _prevHandLocalPos[i]).magnitude / dt;
+                Vector3 relVel = (relNow - _prevHandLocalPos[i]) / dt;
+                float relSpeed = relVel.magnitude;
+                float relAccel = (relSpeed - _prevHandRelSpeed[i]) / dt;
                 _prevHandLocalPos[i] = relNow;
+                _prevHandRelSpeed[i] = relSpeed;
 
-                if (relSpeed >= handSlapMinSpeed && Vector3.Distance(g.transform.position, transform.position + Vector3.up * 0.25f) <= handSlapRadius)
+                if (now > _handRecentPeakAccelUntil[i])
                 {
-                    TriggerScareOff(g.transform.position);
-                    return;
+                    _handRecentPeakAccel[i] = 0f;
+                }
+                if (relAccel >= _handRecentPeakAccel[i])
+                {
+                    _handRecentPeakAccel[i] = relAccel;
+                    _handRecentPeakAccelUntil[i] = now + 0.15f;
+                }
+
+                // Require deliberate accelerated swing directed toward/across the bot (gentle touches never trigger!)
+                if (relSpeed >= handSlapMinSpeed
+                    && _handRecentPeakAccel[i] >= handSlapMinAccel
+                    && Vector3.Distance(g.transform.position, botCenterWorld) <= handSlapRadius)
+                {
+                    Vector3 botCenterRig = _playerRigRoot != null ? _playerRigRoot.InverseTransformPoint(botCenterWorld) : botCenterWorld;
+                    Vector3 toBotDir = (botCenterRig - relNow).normalized;
+                    if (Vector3.Dot(relVel.normalized, toBotDir) >= -0.10f)
+                    {
+                        TriggerScareOff(g.transform.position);
+                        return;
+                    }
                 }
             }
 
@@ -893,9 +1186,20 @@ namespace MicroRepair.VR
 
         private void AnimateBody(float dt)
         {
-            bool moving = _state == SaboteurBotState.Patrol || _state == SaboteurBotState.MovingToTarget ||
-                          _state == SaboteurBotState.CarryingToDrop || _state == SaboteurBotState.Fleeing ||
-                          _state == SaboteurBotState.Cooldown;
+            if (_hasPrevFrameWorldPos && dt > 0.0001f)
+            {
+                Vector3 delta = transform.position - _prevFrameWorldPos;
+                delta.y = 0f;
+                float instSpeed = delta.magnitude / dt;
+                _actualMoveSpeed = Mathf.Lerp(_actualMoveSpeed, instSpeed, Mathf.Clamp01(dt * 10f));
+            }
+            _prevFrameWorldPos = transform.position;
+            _hasPrevFrameWorldPos = true;
+
+            bool stateAllowsWalk = _state == SaboteurBotState.Patrol || _state == SaboteurBotState.MovingToTarget ||
+                                   _state == SaboteurBotState.CarryingToDrop || _state == SaboteurBotState.Fleeing ||
+                                   _state == SaboteurBotState.Cooldown;
+            bool moving = stateAllowsWalk && _actualMoveSpeed > 0.08f;
             if (moving)
             {
                 float rate = _state == SaboteurBotState.Fleeing ? 18f : 11f;

@@ -871,6 +871,11 @@ namespace MicroRepair.VR
             if (IsSolved) return;
             IsSolved = true;
 
+            slotCap1?.LockPermanently();
+            slotResMain?.LockPermanently();
+            slotResA?.LockPermanently();
+            slotCapB?.LockPermanently();
+
             if (chestBlockerCollider != null) chestBlockerCollider.enabled = false;
             if (targetElectroLockedPanel != null)
             {
@@ -882,7 +887,7 @@ namespace MicroRepair.VR
             ProceduralAudio.Instance.PlaySuccess();
             VRHaptics.PulseBoth(0.85f, 0.7f, 0.18f);
 
-            const string msg = "Цепь БП восстановлена — электрозамок щитка снят! ✓";
+            const string msg = "Цепь БП восстановлена — убери лишние детали БП в капсулу ЗИП! ✓";
             if (statusText != null) statusText.text = msg;
             PCRepairGameManager.Instance?.NotifyRepairProgress(msg);
 
@@ -1027,8 +1032,8 @@ namespace MicroRepair.VR
             ApplyRendererColor(rend, c, 1.25f);
             if (digitTxt != null)
             {
-                digitTxt.text = clamped.ToString();
-                digitTxt.color = clamped <= 1 ? new Color(0.06f, 0.08f, 0.10f) : Color.white;
+                digitTxt.text = string.Empty;
+                digitTxt.gameObject.SetActive(false);
             }
         }
 
@@ -1249,8 +1254,13 @@ namespace MicroRepair.VR
             return Vector3.Lerp(p0, p1, localT);
         }
 
-        private static string BuildFailureMessage(CircuitEvalResult eval)
+        private string BuildFailureMessage(CircuitEvalResult eval)
         {
+            if ((slotCap1 != null && slotCap1.IsOccupied && !slotCap1.IsLocked) ||
+                (slotCapB != null && slotCapB.IsOccupied && !slotCapB.IsLocked))
+            {
+                return "Закрути конденсатор в слоте до упора (270°)!";
+            }
             if (eval.OpenAtSolder1) return "Обрыв: не припаян входной мост (S1)!";
             if (eval.ShortAtCap1) return "КЗ на конденсаторе C1! Замени деталь.";
             if (eval.OpenAtResMain) return "Обрыв на главном резисторе!";

@@ -49,10 +49,14 @@ namespace MicroRepair.VR
         private readonly List<Grabber> _grabbers = new List<Grabber>();
         private readonly Dictionary<Grabber, Vector3> _prevGrabberWorldPos = new Dictionary<Grabber, Vector3>();
         private readonly Dictionary<Grabber, int> _grabberSide = new Dictionary<Grabber, int>();
+        private readonly RaycastHit[] _pcLatchHits = new RaycastHit[16];
         private float _lastScanTime = -10f;
+        private float _lastLockedAttemptTime = -10f;
         private BNGPlayerController _playerCtrl;
         private Vector3 _prevPlayerPos;
         private bool _hasPrevPlayerPos;
+
+        public event System.Action OnLockedInteractAttempt;
 
         public bool IsLocked { get; private set; }
         public float CurrentAngle => _currentAngle;
@@ -158,6 +162,7 @@ namespace MicroRepair.VR
                 _currentAngle = 0f;
                 _angularVelocity = 0f;
                 hingePivot.localRotation = _closedLocalRot;
+                CheckLockedInteractAttempt();
                 return;
             }
 
@@ -403,6 +408,59 @@ namespace MicroRepair.VR
             }
         }
 
+        private void CheckLockedInteractAttempt()
+        {
+            if (handleTransform == null || Time.unscaledTime - _lastLockedAttemptTime <= 1.2f) return;
+
+            if (Time.unscaledTime - _lastScanTime > 1.0f)
+            {
+                RefreshActors(force: false);
+            }
+
+            bool attempted = false;
+            for (int i = 0; i < _grabbers.Count; i++)
+            {
+                Grabber g = _grabbers[i];
+                if (g == null || !g.gameObject.activeInHierarchy || g.HoldingItem) continue;
+                if (!IsGrabberHoldingButton(g)) continue;
+                if (Vector3.Distance(g.transform.position, handleTransform.position) <= handleGrabRadius)
+                {
+                    attempted = true;
+                    break;
+                }
+            }
+
+            if (!attempted)
+            {
+                Camera cam = Camera.main;
+                if (cam != null)
+                {
+                    Vector3 doorCenter = hingePivot.TransformPoint(new Vector3(doorWidth * 0.5f, GetDoorCenterLocalY(), 0f));
+                    if (Vector3.Distance(cam.transform.position, doorCenter) <= pcInteractRadius)
+                    {
+                        Ray ray = new Ray(cam.transform.position, cam.transform.forward);
+                        if (Physics.Raycast(ray, out RaycastHit hit, pcInteractRadius, ~0, QueryTriggerInteraction.Collide) &&
+                            hit.collider != null && hit.collider.transform.IsChildOf(hingePivot))
+                        {
+                            bool hitHandle = hit.collider.transform == handleTransform || hit.collider.transform.IsChildOf(handleTransform);
+                            bool uiBlocked = UnityEngine.EventSystems.EventSystem.current != null &&
+                                             UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject();
+                            if (WasInteractPressed() || (hitHandle && !uiBlocked && WasMouseLeftPressed()))
+                            {
+                                attempted = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (attempted)
+            {
+                _lastLockedAttemptTime = Time.unscaledTime;
+                OnLockedInteractAttempt?.Invoke();
+            }
+        }
+
         private void HandlePcFallback()
         {
             Camera cam = Camera.main;
@@ -412,6 +470,18 @@ namespace MicroRepair.VR
             if (Vector3.Distance(cam.transform.position, doorCenter) > pcInteractRadius) return;
 
             Ray ray = new Ray(cam.transform.position, cam.transform.forward);
+            int lCount = Physics.RaycastNonAlloc(ray, _pcLatchHits, pcInteractRadius, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < lCount; i++)
+            {
+                var col = _pcLatchHits[i].collider;
+                if (col == null) continue;
+                var latch = col.GetComponent<VRSupplyLatch>();
+                if (latch == null) latch = col.GetComponentInParent<VRSupplyLatch>();
+                if (latch != null && (!latch.IsUnlatched || latch.CanRelatchNow))
+                {
+                    return;
+                }
+            }
             if (!Physics.Raycast(ray, out RaycastHit hit, pcInteractRadius, ~0, QueryTriggerInteraction.Collide)) return;
             if (hit.collider == null || !hit.collider.transform.IsChildOf(hingePivot)) return;
 

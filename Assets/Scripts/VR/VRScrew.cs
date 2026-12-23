@@ -61,20 +61,6 @@ namespace MicroRepair.VR
                 return false;
             }
 
-            if (ownerPanel != null && ownerPanel.IsElectromagneticallyLocked)
-            {
-                _jamLockUntil = Time.unscaledTime + 0.45f;
-                if (Time.unscaledTime - _lastWarnTime > 1.2f)
-                {
-                    _lastWarnTime = Time.unscaledTime;
-                    ProceduralAudio.Instance.PlayErrorBuzz();
-                    if (hand != ControllerHand.None) VRHaptics.Pulse(hand, 0.7f, 0.35f, 0.10f);
-                    ownerPanel.TriggerJamWobble(this);
-                    PCRepairGameManager.Instance?.NotifyRepairProgress(ownerPanel.ElectroLockMessage, true);
-                }
-                return false;
-            }
-
             if (toolHead != requiredHead)
             {
                 if (Time.unscaledTime - _lastWarnTime > 1.2f)

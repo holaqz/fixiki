@@ -18,6 +18,8 @@ namespace MicroRepair.VR
         [SerializeField] private Transform wallTerminalMount;
 
         private Canvas _pauseCanvas;
+        private Vector3 _pauseFloatingScale = Vector3.one;
+        private Vector3 _pauseWallScale = Vector3.one;
         private GameObject _pauseMainView;
         private GameObject _pauseSettingsView;
         private Text _pauseOrderSubtitle;
@@ -119,7 +121,7 @@ namespace MicroRepair.VR
             wallTerminalMount = mount;
         }
 
-        public void OpenPauseMenu(bool openSettingsDirectly = false)
+        public void OpenPauseMenu(bool openSettingsDirectly = false, bool anchorToWallTerminal = false)
         {
             if (_pauseCanvas == null) BuildPauseCanvas();
             if (_completeCanvas != null && _completeCanvas.gameObject.activeSelf)
@@ -127,7 +129,19 @@ namespace MicroRepair.VR
                 _completeCanvas.gameObject.SetActive(false);
             }
 
-            PlaceCanvasInFrontOfCamera(_pauseCanvas.transform, 1.00f, -0.04f);
+            if (anchorToWallTerminal && wallTerminalMount != null && wallTerminalMount.gameObject.activeInHierarchy)
+            {
+                _pauseCanvas.transform.position = wallTerminalMount.position
+                    - wallTerminalMount.forward * 0.025f
+                    + wallTerminalMount.up * 0.06f;
+                _pauseCanvas.transform.rotation = wallTerminalMount.rotation;
+                _pauseCanvas.transform.localScale = _pauseWallScale;
+            }
+            else
+            {
+                _pauseCanvas.transform.localScale = _pauseFloatingScale;
+                PlaceCanvasInFrontOfCamera(_pauseCanvas.transform, 1.35f, -0.04f);
+            }
             _pauseCanvas.gameObject.SetActive(true);
             if (_wallCanvas != null) _wallCanvas.gameObject.SetActive(false);
             _isPauseOpen = true;
@@ -198,7 +212,7 @@ namespace MicroRepair.VR
 
             ClosePauseMenu();
             if (_wallCanvas != null) _wallCanvas.gameObject.SetActive(false);
-            PlaceCanvasInFrontOfCamera(_completeCanvas.transform, 1.00f, -0.02f);
+            PlaceCanvasInFrontOfCamera(_completeCanvas.transform, 1.35f, -0.02f);
             _completeCanvas.gameObject.SetActive(true);
             VRUIInputBridge.RegisterCanvas(_completeCanvas);
             VRUIInputBridge.SetTemporaryAlwaysShowPointer(true);
@@ -240,10 +254,12 @@ namespace MicroRepair.VR
 
         private void BuildPauseCanvas()
         {
-            _pauseCanvas = VRMenuTheme.CreateWorldCanvas(transform, "VR_Pause_Canvas", new Vector2(780f, 700f), 1.06f);
+            _pauseCanvas = VRMenuTheme.CreateWorldCanvas(transform, "VR_Pause_Canvas", new Vector2(780f, 700f), 1.18f);
             _pauseCanvas.sortingOrder = 50;
+            _pauseFloatingScale = _pauseCanvas.transform.localScale;
+            _pauseWallScale = _pauseFloatingScale * (0.98f / 1.18f);
 
-            var bg = VRMenuTheme.CreatePanel(_pauseCanvas.transform, "BG", Vector2.zero, new Vector2(780f, 700f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder);
+            var bg = VRMenuTheme.CreatePanel(_pauseCanvas.transform, "BG", Vector2.zero, new Vector2(780f, 700f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder, blockRaycasts: true);
             VRMenuTheme.CreateAccentBar(bg, "TopAccent", new Vector2(0f, 346f), new Vector2(720f, 6f), VRMenuTheme.AccentCyan);
 
             // Main View
@@ -285,16 +301,15 @@ namespace MicroRepair.VR
                 VRMenuTheme.CardBg, VRMenuTheme.CardHoverBg, VRMenuTheme.TextPrimary, 22, () => ShowPauseView(settings: false), VRMenuTheme.PanelBorder);
 
             setGo.SetActive(false);
-            VRMenuTheme.ApplyOverlayRendering(_pauseCanvas);
             _pauseCanvas.gameObject.SetActive(false);
         }
 
         private void BuildCompleteCanvas()
         {
-            _completeCanvas = VRMenuTheme.CreateWorldCanvas(transform, "VR_OrderComplete_Canvas", new Vector2(820f, 620f), 1.12f);
+            _completeCanvas = VRMenuTheme.CreateWorldCanvas(transform, "VR_OrderComplete_Canvas", new Vector2(820f, 620f), 1.22f);
             _completeCanvas.sortingOrder = 55;
 
-            var bg = VRMenuTheme.CreatePanel(_completeCanvas.transform, "BG", Vector2.zero, new Vector2(820f, 620f), VRMenuTheme.PanelBg, VRMenuTheme.AccentGreen);
+            var bg = VRMenuTheme.CreatePanel(_completeCanvas.transform, "BG", Vector2.zero, new Vector2(820f, 620f), VRMenuTheme.PanelBg, VRMenuTheme.AccentGreen, blockRaycasts: true);
             VRMenuTheme.CreateAccentBar(bg, "TopAccent", new Vector2(0f, 306f), new Vector2(760f, 6f), VRMenuTheme.AccentGreen);
 
             VRMenuTheme.CreateText(bg, "Title", "ЗАКАЗ ВЫПОЛНЕН!", new Vector2(0f, 240f), new Vector2(740f, 62f), 42, VRMenuTheme.AccentGreen, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -323,7 +338,6 @@ namespace MicroRepair.VR
             VRMenuTheme.CreateButton(bg, "Btn_Dismiss", "ЗАКРЫТЬ И ОСМОТРЕТЬ ПК", new Vector2(0f, -242f), new Vector2(440f, 52f),
                 VRMenuTheme.CardBg, VRMenuTheme.CardHoverBg, VRMenuTheme.TextMuted, 18, DismissCompleteOverlay, VRMenuTheme.PanelBorder);
 
-            VRMenuTheme.ApplyOverlayRendering(_completeCanvas);
             _completeCanvas.gameObject.SetActive(false);
         }
 
@@ -338,7 +352,7 @@ namespace MicroRepair.VR
             _wallCanvas.transform.localPosition = Vector3.zero;
             _wallCanvas.transform.localRotation = Quaternion.identity;
 
-            var bg = VRMenuTheme.CreatePanel(_wallCanvas.transform, "BG", Vector2.zero, new Vector2(620f, 380f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder);
+            var bg = VRMenuTheme.CreatePanel(_wallCanvas.transform, "BG", Vector2.zero, new Vector2(620f, 380f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder, blockRaycasts: true);
             VRMenuTheme.CreateAccentBar(bg, "TopAccent", new Vector2(0f, 186f), new Vector2(580f, 5f), VRMenuTheme.AccentCyan);
 
             VRMenuTheme.CreateText(bg, "Title", "ТЕРМИНАЛ ЗАКАЗА", new Vector2(0f, 134f), new Vector2(560f, 44f), 26, VRMenuTheme.TextPrimary, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -348,13 +362,13 @@ namespace MicroRepair.VR
                 VRMenuTheme.CardBg, VRMenuTheme.CardHoverBg, VRMenuTheme.TextPrimary, 22, () => VRGameSession.Instance.RestartCurrentOrder(), VRMenuTheme.AccentAmber);
 
             VRMenuTheme.CreateButton(bg, "Btn_WallSettings", "⚙   НАСТРОЙКИ", new Vector2(148f, -14f), new Vector2(268f, 76f),
-                VRMenuTheme.CardBg, VRMenuTheme.CardHoverBg, VRMenuTheme.TextPrimary, 22, () => OpenPauseMenu(openSettingsDirectly: true), VRMenuTheme.PanelBorder);
+                VRMenuTheme.CardBg, VRMenuTheme.CardHoverBg, VRMenuTheme.TextPrimary, 22, () => OpenPauseMenu(openSettingsDirectly: true, anchorToWallTerminal: true), VRMenuTheme.PanelBorder);
 
             VRMenuTheme.CreateButton(bg, "Btn_WallHub", "⌂   В ХАБ  (ВЫБОР ЗАКАЗА)", new Vector2(0f, -112f), new Vector2(564f, 76f),
                 VRMenuTheme.CardSelectedBg, new Color(0.09f, 0.30f, 0.40f, 0.99f), VRMenuTheme.AccentCyan, 23, () => VRGameSession.Instance.ReturnToHub(), VRMenuTheme.AccentCyan);
         }
 
-        private static void PlaceCanvasInFrontOfCamera(Transform canvasTr, float distance, float yOffset)
+        private void PlaceCanvasInFrontOfCamera(Transform canvasTr, float distance, float yOffset)
         {
             Camera cam = Camera.main;
             if (cam == null) return;
@@ -369,7 +383,20 @@ namespace MicroRepair.VR
             {
                 if (hit.collider != null && !hit.transform.IsChildOf(cam.transform.root))
                 {
-                    safeDistance = Mathf.Clamp(hit.distance - 0.14f, 0.55f, distance);
+                    safeDistance = Mathf.Clamp(hit.distance - 0.14f, 0.85f, distance);
+                }
+            }
+
+            // Terminal_Bezel has no collider; keep floating menus strictly in front of it when facing the stand
+            if (wallTerminalMount != null && wallTerminalMount.gameObject.activeInHierarchy)
+            {
+                Vector3 toTerm = wallTerminalMount.position - cam.transform.position;
+                Vector3 toTermFlat = new Vector3(toTerm.x, 0f, toTerm.z);
+                float proj = Vector3.Dot(toTermFlat, flatFwd);
+                float lateral = (toTermFlat - flatFwd * proj).magnitude;
+                if (proj > 0.25f && proj < safeDistance + 0.15f && lateral < 0.72f && Mathf.Abs(toTerm.y) < 0.75f)
+                {
+                    safeDistance = Mathf.Clamp(proj - 0.14f, 0.72f, safeDistance);
                 }
             }
 

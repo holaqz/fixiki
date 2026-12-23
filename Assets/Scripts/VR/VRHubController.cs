@@ -153,7 +153,7 @@ namespace MicroRepair.VR
 
         private void BuildCenterWing(Transform root)
         {
-            VRMenuTheme.CreatePanel(root, "BG", Vector2.zero, new Vector2(1060f, 780f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder);
+            VRMenuTheme.CreatePanel(root, "BG", Vector2.zero, new Vector2(1060f, 780f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder, blockRaycasts: true);
             VRMenuTheme.CreateAccentBar(root, "TopAccent", new Vector2(0f, 386f), new Vector2(1010f, 6f), VRMenuTheme.AccentCyan);
 
             VRMenuTheme.CreateText(root, "Subtitle", "СЕРВИСНЫЙ ЦЕНТР  •  ВЫБОР ЗАКАЗА", new Vector2(0f, 326f), new Vector2(960f, 44f), 26, VRMenuTheme.TextPrimary, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -282,7 +282,7 @@ namespace MicroRepair.VR
 
         private void BuildLeftWing(Transform root)
         {
-            VRMenuTheme.CreatePanel(root, "BG", Vector2.zero, new Vector2(560f, 720f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder);
+            VRMenuTheme.CreatePanel(root, "BG", Vector2.zero, new Vector2(560f, 720f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder, blockRaycasts: true);
             VRMenuTheme.CreateAccentBar(root, "TopAccent", new Vector2(0f, 356f), new Vector2(510f, 6f), VRMenuTheme.AccentAmber);
 
             VRMenuTheme.CreateText(root, "Header", "ПРОФИЛЬ МАСТЕРА", new Vector2(0f, 294f), new Vector2(500f, 48f), 28, VRMenuTheme.TextPrimary, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -303,7 +303,7 @@ namespace MicroRepair.VR
 
         private void BuildRightWing(Transform root)
         {
-            VRMenuTheme.CreatePanel(root, "BG", Vector2.zero, new Vector2(640f, 720f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder);
+            VRMenuTheme.CreatePanel(root, "BG", Vector2.zero, new Vector2(640f, 720f), VRMenuTheme.PanelBg, VRMenuTheme.PanelBorder, blockRaycasts: true);
             VRMenuTheme.CreateAccentBar(root, "TopAccent", new Vector2(0f, 356f), new Vector2(590f, 6f), VRMenuTheme.AccentCyan);
 
             VRMenuTheme.CreateText(root, "Header", "НАСТРОЙКИ", new Vector2(0f, 294f), new Vector2(560f, 48f), 28, VRMenuTheme.TextPrimary, TextAnchor.MiddleCenter, FontStyle.Bold);

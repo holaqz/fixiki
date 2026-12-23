@@ -31,6 +31,14 @@ namespace MicroRepair.VR
         private static readonly List<Texture2D> _runtimeTextures = new List<Texture2D>();
         private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _hooked = false;
+            _runtimeMaterials.Clear();
+            _runtimeTextures.Clear();
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void InitializeAfterSceneLoad()
         {
@@ -79,9 +87,10 @@ namespace MicroRepair.VR
             ReparentToolPreservingWorldPose("VR_Tool_SolderingIron", mvpRoot != null ? mvpRoot.transform : null);
             ReparentToolPreservingWorldPose("VR_Tool_Tape", mvpRoot != null ? mvpRoot.transform : null);
 
-            // Remove old physical multimeter & shelf, chest, client workbench, and spare capacitor pallet
+            // Remove old physical multimeter & shelf, fuse tray, chest, client workbench, and spare capacitor pallet
             DisableByName("VR_Tool_Multimeter");
             DisableByName("PSU_Multimeter_Shelf");
+            DisableByName("PSU_Spare_Fuse_Tray");
             DisableByName("PSU_Star_Chest");
             DisableByName("VR_Repair_Workbench");
             DisableByName("VR_Spare_Capacitor_Pallet");
@@ -487,7 +496,10 @@ namespace MicroRepair.VR
             }
             if (Application.isPlaying)
             {
-                puzzle.ApplySeed(UnityEngine.Random.Range(0, VRPsuStabilizerPuzzle.Seeds.Length), shuffleTray: true);
+                int seedIdx = (VRGameSession.HasInstance && VRGameSession.Instance.HasExplicitOrderSelection && VRGameSession.Instance.ForcedPsuSeed >= 0)
+                    ? Mathf.Clamp(VRGameSession.Instance.ForcedPsuSeed, 0, VRPsuStabilizerPuzzle.Seeds.Length - 1)
+                    : UnityEngine.Random.Range(0, VRPsuStabilizerPuzzle.Seeds.Length);
+                puzzle.ApplySeed(seedIdx, shuffleTray: true);
             }
 
             if (mgr.PsuQuestManager != null)
@@ -516,26 +528,11 @@ namespace MicroRepair.VR
             CreateBox(trashTray.transform, "Tray_Rim_R", new Vector3(0.20f, 0.04f, 0f), new Vector3(0.02f, 0.06f, 0.34f), mPortalRing, false, destroyExistingImmediate);
             CreateFlatRecycleIcon(trashTray.transform, new Vector3(0f, 0.022f, 0f), 0.24f, destroyExistingImmediate);
 
-            var portalGo = new GameObject(ReversePortalName);
-            portalGo.transform.position = new Vector3(-4.6f, 0.04f, -20.6f);
-            CreateCyl(portalGo.transform, "Portal_Base", new Vector3(0f, 0.12f, 0f), new Vector3(1.15f, 0.12f, 1.15f), mSteel, true, destroyExistingImmediate);
-            var ringRend = CreateCyl(portalGo.transform, "Portal_Ring", new Vector3(0f, 0.28f, 0f), new Vector3(0.96f, 0.04f, 0.96f), mPortalRing, false, destroyExistingImmediate).GetComponent<Renderer>();
-            var mouth = MakeLocalWp(portalGo.transform, "Portal_Mouth", new Vector3(0f, 0.50f, 0f));
-            var portalVfx = CreateSparks(portalGo.transform, "Portal_VFX", new Vector3(0f, 0.40f, 0f), new Color(1.0f, 0.62f, 0.18f));
-            CreateBadgeWorld(portalGo.transform, "Portal_Icon", "↺", new Vector3(0f, 1.15f, 0f), Quaternion.Euler(0f, 180f, 0f), 56, new Color(1.0f, 0.65f, 0.20f));
-
-            var portal = portalGo.AddComponent<VRReverseTeleportPortal>();
-            portal.Configure(mouth, trashTray.transform, ringRend, portalVfx);
-
-            // ============================================================
-            // 3. FINGER-PROBE MULTIMETER + POST-REPAIR FOD CLEANUP MANAGER
-            // ============================================================
             var fingerMeter = mgr.GetComponent<VRFingerMultimeter>();
             if (fingerMeter == null) fingerMeter = mgr.gameObject.AddComponent<VRFingerMultimeter>();
             fingerMeter.ApplyVrProbeTuning();
             fingerMeter.RefreshTargets();
 
-            // Apply updated VR ergonomics to Pomogator and Capacitor repair station
             if (pomogator != null) pomogator.ApplyVrErgonomics();
             var capStationErg = UnityEngine.Object.FindFirstObjectByType<VRCapacitorRepairStation>(FindObjectsInactive.Include);
             if (capStationErg != null) capStationErg.ApplyVrPlacementTolerances();
@@ -543,6 +540,9 @@ namespace MicroRepair.VR
             var cleanupMgr = mgr.GetComponent<VRPostRepairCleanupManager>();
             if (cleanupMgr == null) cleanupMgr = mgr.gameObject.AddComponent<VRPostRepairCleanupManager>();
             mgr.SetCleanupManager(cleanupMgr);
+
+            // Clean up legacy standalone Reverse Teleport Portal on motherboard (now integrated inside Supply Capsule!)
+            DestroyExisting(ReversePortalName, destroyExistingImmediate);
 
             // ============================================================
             // 4. SHARED ZIP SUPPLY CONTAINER (WORKSHOP -> GIANT PC -> PSU DOCK)
@@ -609,11 +609,10 @@ namespace MicroRepair.VR
             }
 
             // Add new removable/disposable names to waist holsters so players can carry them comfortably
+            // (large motherboard capacitors are intentionally excluded from player pockets; compact PSU parts stay allowed)
             AddToHolsters(
                 PsuSupplyPackName,
                 "VR_Collapsed_Winch_Pack",
-                "Broken_Capacitor",
-                "Broken_Capacitor_Blown",
                 "PSU_Part_R0", "PSU_Part_R1", "PSU_Part_R2",
                 "PSU_Part_C0", "PSU_Part_C1", "PSU_Part_C2");
 
@@ -637,7 +636,6 @@ namespace MicroRepair.VR
                 if (capStation != null && capStation.BrokenCapGrabbable != null) UnityEditor.EditorUtility.SetDirty(capStation.BrokenCapGrabbable.gameObject);
                 if (safetyRespawn != null) UnityEditor.EditorUtility.SetDirty(safetyRespawn);
                 UnityEditor.EditorUtility.SetDirty(root);
-                UnityEditor.EditorUtility.SetDirty(portalGo);
                 UnityEditor.EditorUtility.SetDirty(trashTray);
                 if (macroBox != null) UnityEditor.EditorUtility.SetDirty(macroBox.gameObject);
                 if (dropZoneGo != null) UnityEditor.EditorUtility.SetDirty(dropZoneGo);
@@ -1007,15 +1005,6 @@ namespace MicroRepair.VR
         private static Renderer CreateRippleIndicator(Transform parent, string name, Vector3 localPos, Material offMat, bool destroyImmediate)
         {
             var go = CreateSphere(parent, name, localPos, Vector3.one * 0.14f, offMat, destroyImmediate);
-            var canvasGo = new GameObject("Ripple_Digit");
-            canvasGo.transform.SetParent(go.transform, false);
-            canvasGo.transform.localPosition = new Vector3(0f, 0f, 0.58f);
-            canvasGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-            canvasGo.transform.localScale = Vector3.one * (0.0022f / 0.14f);
-            var canvas = canvasGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            canvasGo.GetComponent<RectTransform>().sizeDelta = new Vector2(80f, 80f);
-            CreateUiText(canvasGo.transform, "Digit", 56, new Color(0.06f, 0.08f, 0.10f), Vector2.zero, new Vector2(80f, 80f), string.Empty);
             return go.GetComponent<Renderer>();
         }
 
@@ -1456,9 +1445,13 @@ namespace MicroRepair.VR
             const float radius = 0.96f;
             const float height = 2.02f;
 
-            CreateCyl(root.transform, "Base_Disc", new Vector3(0f, 0.07f, 0f), new Vector3(radius * 2.04f, 0.07f, radius * 2.04f), steelMat, true, destroyImmediate);
+            var baseDisc = CreateCyl(root.transform, "Base_Disc", new Vector3(0f, 0.07f, 0f), new Vector3(radius * 2.04f, 0.07f, radius * 2.04f), steelMat, false, destroyImmediate);
+            var baseCol = baseDisc.AddComponent<BoxCollider>();
+            baseCol.size = new Vector3(0.92f, 2.0f, 0.92f);
             CreateCyl(root.transform, "Base_Rim", new Vector3(0f, 0.145f, 0f), new Vector3(radius * 2.08f, 0.02f, radius * 2.08f), latchMat, false, destroyImmediate);
-            CreateCyl(root.transform, "Top_Cap", new Vector3(0f, height - 0.07f, 0f), new Vector3(radius * 2.04f, 0.07f, radius * 2.04f), steelMat, true, destroyImmediate);
+            var topCap = CreateCyl(root.transform, "Top_Cap", new Vector3(0f, height - 0.07f, 0f), new Vector3(radius * 2.04f, 0.07f, radius * 2.04f), steelMat, false, destroyImmediate);
+            var topCol = topCap.AddComponent<BoxCollider>();
+            topCol.size = new Vector3(0.92f, 2.0f, 0.92f);
             CreateCyl(root.transform, "Top_Rim", new Vector3(0f, height - 0.145f, 0f), new Vector3(radius * 2.08f, 0.02f, radius * 2.08f), latchMat, false, destroyImmediate);
 
             // Semicircular rear shell (7 vertical steel panels, leaves front 160° completely open!)
@@ -1485,19 +1478,19 @@ namespace MicroRepair.VR
             // Right vertical clip bracket for Beacon Flag (sealed orders)
             CreateBox(root.transform, "Flag_Clip", new Vector3(0.72f, 0.85f, -0.05f), new Vector3(0.14f, 0.08f, 0.14f), latchMat, false, destroyImmediate);
 
-            // Hinged swinging curved transparent front door (Lid_Pivot on left post, swings outward around Y!)
+            // Hinged swinging curved opaque front door (Lid_Pivot on left post, swings outward around Y!)
             var lidPivot = new GameObject("Lid_Pivot").transform;
             lidPivot.SetParent(root.transform, false);
             lidPivot.localPosition = new Vector3(-0.88f, 0f, -0.40f);
-            // 3 faceted clear curved panels spanning from left post to right post
+            // 3 faceted opaque panels spanning from left post to right post
             float doorH = height - 0.30f;
             float doorY = height * 0.5f;
-            var d0 = CreateBox(lidPivot, "Door_Glass_0", new Vector3(0.28f, doorY, -0.22f), new Vector3(0.64f, doorH, 0.035f), glassMat, false, destroyImmediate);
+            var d0 = CreateBox(lidPivot, "Door_Glass_0", new Vector3(0.28f, doorY, -0.22f), new Vector3(0.64f, doorH, 0.035f), panelMat, false, destroyImmediate);
             d0.transform.localRotation = Quaternion.Euler(0f, 34f, 0f);
-            var d1 = CreateBox(lidPivot, "Door_Glass_1", new Vector3(0.88f, doorY, -0.40f), new Vector3(0.72f, doorH, 0.035f), glassMat, true, destroyImmediate);
+            var d1 = CreateBox(lidPivot, "Door_Glass_1", new Vector3(0.88f, doorY, -0.40f), new Vector3(0.72f, doorH, 0.035f), panelMat, true, destroyImmediate);
             var d1Col = d1.GetComponent<Collider>();
             if (d1Col != null) d1Col.isTrigger = true;
-            var d2 = CreateBox(lidPivot, "Door_Glass_2", new Vector3(1.48f, doorY, -0.22f), new Vector3(0.64f, doorH, 0.035f), glassMat, false, destroyImmediate);
+            var d2 = CreateBox(lidPivot, "Door_Glass_2", new Vector3(1.48f, doorY, -0.22f), new Vector3(0.64f, doorH, 0.035f), panelMat, false, destroyImmediate);
             d2.transform.localRotation = Quaternion.Euler(0f, -34f, 0f);
             // Frame rails & shop-style U-shaped pull handle on right edge of door (no latch mechanism, just pull!)
             CreateBox(lidPivot, "Door_Top_Bar", new Vector3(0.88f, height - 0.16f, -0.40f), new Vector3(1.76f, 0.05f, 0.06f), steelMat, false, destroyImmediate);
@@ -1535,6 +1528,11 @@ namespace MicroRepair.VR
             var ctrl = root.AddComponent<VRSupplyContainerController>();
             ctrl.SetOpenLidEuler(new Vector3(0f, 118f, 0f)); // swings outward-left around left hinge post!
             ctrl.SetHingedDoor(hingedDoor);
+
+            var trashTrayGo = GameObject.Find(TrashTrayName);
+            var disposalPortal = root.AddComponent<VRReverseTeleportPortal>();
+            disposalPortal.ConfigureForCapsule(root.transform, trashTrayGo != null ? trashTrayGo.transform : null, openVfx);
+            ctrl.SetDisposalPortal(disposalPortal);
 
             // 2 physical snap-latches on right post at comfortable chest & waist height, flipping outward around Y
             var latches = new VRSupplyLatch[2];

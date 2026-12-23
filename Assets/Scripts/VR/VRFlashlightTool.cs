@@ -31,23 +31,39 @@ namespace MicroRepair.VR
         [SerializeField] private float intensityAdaptSpeed = 10f;
         [SerializeField] private float lensEmissionMultiplier = 1.35f;
 
-        [Header("Shoulder Headlamp Settings")]
-        [SerializeField] private Vector3 shoulderLocalOffset = new Vector3(0.14f, 0.08f, 0.14f);
+        [Header("Head-Mount Slot Settings (Hand Drop Above Head)")]
+        [SerializeField] private Vector3 headMountLocalOffset = new Vector3(0.0f, 0.16f, 0.08f);
+        [SerializeField] private Vector3 headMountZoneLocalCenter = new Vector3(0.0f, 0.14f, 0.06f);
+        [SerializeField] private float headMountCatchRadius = 0.24f;
+        [SerializeField] private float headMountPreviewRadius = 0.44f;
         [SerializeField] private Color beamEmissionColor = new Color(1.0f, 0.94f, 0.72f);
 
         private Transform _defaultParent;
         private Transform _playerRoot;
         private bool _isLightOn = true;
         private bool _isShoulderMounted;
+        private bool _wasMountedBeforeBigHuman;
         private bool _wasSmallDarkMode = true;
         private bool _isSealedOrder = true;
         private bool _userToggledLight;
         private bool _wasEffectivelyOn;
+        private bool _wasHeldLastFrame;
+        private bool _wasInHeadZone;
+        private float _remountBlockedUntil = -1f;
         private float _currentIntensity = 12f;
         private float _lastToggleTime = -10f;
         private bool _playerShadowsDisabled;
         private bool _headCollisionIgnored;
         private readonly RaycastHit[] _probeHits = new RaycastHit[12];
+        private GameObject _headSlotPreviewGo;
+        private Renderer _headSlotPreviewRend;
+        private Material _previewMat;
+        private MaterialPropertyBlock _previewMpb;
+        private MaterialPropertyBlock _lensMpb;
+
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public bool IsLightOn => _isLightOn;
         public bool IsShoulderMounted => _isShoulderMounted;
@@ -75,31 +91,89 @@ namespace MicroRepair.VR
             RefreshLightVisuals();
         }
 
+        private void OnDisable()
+        {
+            HideHeadSlotPreview();
+            _wasHeldLastFrame = false;
+            _wasInHeadZone = false;
+        }
+
+        private void OnDestroy()
+        {
+            if (_headSlotPreviewGo != null)
+            {
+                Destroy(_headSlotPreviewGo);
+                _headSlotPreviewGo = null;
+            }
+            if (_previewMat != null)
+            {
+                Destroy(_previewMat);
+                _previewMat = null;
+            }
+        }
+
         private void Update()
         {
             bool held = grabbable != null && grabbable.BeingHeld;
+            ControllerHand holdHand = held ? VRHaptics.GetHoldingHand(grabbable) : ControllerHand.None;
 
             if (held && _isShoulderMounted)
             {
                 DetachFromShoulder(keepKinematics: false);
+                _remountBlockedUntil = Time.unscaledTime + 0.55f;
             }
 
+            // Head-mount slot: bring flashlight above head & release by hand (no VR button needed)
+            Camera cam = Camera.main;
+            bool inMountWindow = _wasSmallDarkMode && !_isShoulderMounted && cam != null && Time.unscaledTime >= _remountBlockedUntil;
+            if (held && inMountWindow)
+            {
+                Vector3 slotWorld = cam.transform.TransformPoint(headMountZoneLocalCenter);
+                float distToSlot = Vector3.Distance(transform.position, slotWorld);
+                bool showPreview = distToSlot <= headMountPreviewRadius;
+                bool inCatchZone = distToSlot <= headMountCatchRadius;
+                if (showPreview)
+                {
+                    UpdateHeadSlotPreview(cam.transform.TransformPoint(headMountLocalOffset), cam.transform.rotation, inCatchZone);
+                }
+                else
+                {
+                    HideHeadSlotPreview();
+                }
+
+                if (inCatchZone && !_wasInHeadZone && holdHand != ControllerHand.None)
+                {
+                    VRHaptics.Pulse(holdHand, 0.30f, 0.24f, 0.035f);
+                }
+                _wasInHeadZone = inCatchZone;
+            }
+            else if (_wasHeldLastFrame && !held && inMountWindow)
+            {
+                HideHeadSlotPreview();
+                Vector3 slotWorld = cam.transform.TransformPoint(headMountZoneLocalCenter);
+                if (Vector3.Distance(transform.position, slotWorld) <= headMountCatchRadius)
+                {
+                    MountToHead();
+                }
+                _wasInHeadZone = false;
+            }
+            else
+            {
+                HideHeadSlotPreview();
+                _wasInHeadZone = false;
+            }
+            _wasHeldLastFrame = held;
+
             bool toggleLightPressed = IsKeyPressedThisFrame(true);
+            // [G] kept strictly as desktop keyboard fallback; VR uses physical head-slot release
             bool toggleMountPressed = IsKeyPressedThisFrame(false);
 
             if (held && InputBridge.Instance != null)
             {
-                var hand = VRHaptics.GetHoldingHand(grabbable);
-                if ((hand == ControllerHand.Right && InputBridge.Instance.RightTriggerDown) ||
-                    (hand == ControllerHand.Left && InputBridge.Instance.LeftTriggerDown))
+                if ((holdHand == ControllerHand.Right && InputBridge.Instance.RightTriggerDown) ||
+                    (holdHand == ControllerHand.Left && InputBridge.Instance.LeftTriggerDown))
                 {
                     toggleLightPressed = true;
-                }
-
-                if ((hand == ControllerHand.Right && InputBridge.Instance.AButtonDown) ||
-                    (hand == ControllerHand.Left && InputBridge.Instance.XButtonDown))
-                {
-                    toggleMountPressed = true;
                 }
             }
 
@@ -111,7 +185,7 @@ namespace MicroRepair.VR
                 ProceduralAudio.Instance.PlayClick();
                 if (held)
                 {
-                    VRHaptics.Pulse(VRHaptics.GetHoldingHand(grabbable), 0.35f, 0.25f, 0.04f);
+                    VRHaptics.Pulse(holdHand, 0.35f, 0.25f, 0.04f);
                 }
             }
 
@@ -154,7 +228,14 @@ namespace MicroRepair.VR
 
         public void ForceDetachFromShoulder()
         {
+            _wasMountedBeforeBigHuman = false;
+            HideHeadSlotPreview();
             DetachFromShoulder(keepKinematics: false);
+        }
+
+        public bool ForceMountToHeadForTest()
+        {
+            return MountToHead();
         }
 
         public bool ToggleShoulderMount()
@@ -163,10 +244,15 @@ namespace MicroRepair.VR
             {
                 DetachFromShoulder(keepKinematics: false);
                 ProceduralAudio.Instance.PlayClick();
-                PCRepairGameManager.Instance?.NotifyRepairProgress("Фонарик снят с плеча");
+                PCRepairGameManager.Instance?.NotifyRepairProgress("Фонарик снят с головы");
                 return false;
             }
 
+            return MountToHead();
+        }
+
+        private bool MountToHead()
+        {
             Transform mountTarget = Camera.main != null ? Camera.main.transform : null;
             if (mountTarget == null) return false;
 
@@ -176,25 +262,36 @@ namespace MicroRepair.VR
             }
 
             _isShoulderMounted = true;
+            _wasMountedBeforeBigHuman = false;
+            HideHeadSlotPreview();
             DisableOwnAndRigShadows(forceRigScan: true);
             IgnoreHeadCollision();
             if (rb != null)
             {
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
                 rb.isKinematic = true;
                 rb.useGravity = false;
             }
+            if (grabbable != null)
+            {
+                grabbable.enabled = true;
+            }
 
             transform.SetParent(mountTarget, false);
-            transform.localPosition = shoulderLocalOffset;
+            transform.localPosition = headMountLocalOffset;
             transform.localRotation = Quaternion.identity;
 
             if (!_isLightOn) _isLightOn = true;
             _userToggledLight = true;
             RefreshLightVisuals();
 
-            ProceduralAudio.Instance.PlayClick();
+            if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.35f, 0.3f, 0.05f);
-            PCRepairGameManager.Instance?.NotifyRepairProgress("Фонарик закреплён на плече (руки свободны)");
+            PCRepairGameManager.Instance?.NotifyRepairProgress("Фонарик закреплён на голове ✓");
             return true;
         }
 
@@ -206,7 +303,72 @@ namespace MicroRepair.VR
             {
                 _isLightOn = isSealedOrder;
             }
+
+            if (mode != PlayerScaleMode.SmallFixik && _isShoulderMounted)
+            {
+                _wasMountedBeforeBigHuman = true;
+                HideHeadSlotPreview();
+                gameObject.SetActive(false);
+                return;
+            }
+            if (mode == PlayerScaleMode.SmallFixik && _wasMountedBeforeBigHuman)
+            {
+                _wasMountedBeforeBigHuman = false;
+                if (_isShoulderMounted) gameObject.SetActive(true);
+            }
+
             RefreshLightVisuals();
+        }
+
+        private void UpdateHeadSlotPreview(Vector3 worldPos, Quaternion worldRot, bool inCatchZone)
+        {
+            if (_headSlotPreviewGo == null)
+            {
+                _headSlotPreviewGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                _headSlotPreviewGo.name = "Flashlight_HeadSlot_Preview";
+                var col = _headSlotPreviewGo.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                _headSlotPreviewRend = _headSlotPreviewGo.GetComponent<Renderer>();
+                if (_headSlotPreviewRend != null)
+                {
+                    _headSlotPreviewRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    _headSlotPreviewRend.receiveShadows = false;
+                    Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+                    if (sh != null)
+                    {
+                        _previewMat = new Material(sh);
+                        if (_previewMat.HasProperty("_Surface")) _previewMat.SetFloat("_Surface", 1f);
+                        _previewMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        _previewMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                        _previewMat.SetInt("_ZWrite", 0);
+                        _previewMat.renderQueue = 3100;
+                        _headSlotPreviewRend.sharedMaterial = _previewMat;
+                    }
+                }
+                _headSlotPreviewGo.transform.localScale = new Vector3(0.11f, 0.012f, 0.11f);
+            }
+
+            _headSlotPreviewGo.transform.position = worldPos;
+            _headSlotPreviewGo.transform.rotation = worldRot * Quaternion.Euler(90f, 0f, 0f);
+            if (!_headSlotPreviewGo.activeSelf) _headSlotPreviewGo.SetActive(true);
+
+            if (_headSlotPreviewRend != null)
+            {
+                if (_previewMpb == null) _previewMpb = new MaterialPropertyBlock();
+                Color c = inCatchZone ? new Color(0.22f, 0.96f, 0.55f, 0.72f) : new Color(0.20f, 0.80f, 1.0f, 0.35f);
+                _headSlotPreviewRend.GetPropertyBlock(_previewMpb);
+                _previewMpb.SetColor(BaseColorId, c);
+                _previewMpb.SetColor(ColorId, c);
+                _headSlotPreviewRend.SetPropertyBlock(_previewMpb);
+            }
+        }
+
+        private void HideHeadSlotPreview()
+        {
+            if (_headSlotPreviewGo != null && _headSlotPreviewGo.activeSelf)
+            {
+                _headSlotPreviewGo.SetActive(false);
+            }
         }
 
         private void DetachFromShoulder(bool keepKinematics)
@@ -368,12 +530,10 @@ namespace MicroRepair.VR
 
             if (lensRenderer != null)
             {
-                Material mat = Application.isPlaying ? lensRenderer.material : lensRenderer.sharedMaterial;
-                if (mat != null)
-                {
-                    mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", effectiveOn ? beamEmissionColor * lensEmissionMultiplier : Color.black);
-                }
+                if (_lensMpb == null) _lensMpb = new MaterialPropertyBlock();
+                lensRenderer.GetPropertyBlock(_lensMpb);
+                _lensMpb.SetColor(EmissionColorId, effectiveOn ? beamEmissionColor * lensEmissionMultiplier : Color.black);
+                lensRenderer.SetPropertyBlock(_lensMpb);
             }
         }
 

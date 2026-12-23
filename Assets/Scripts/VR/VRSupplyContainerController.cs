@@ -38,6 +38,7 @@ namespace MicroRepair.VR
         [SerializeField] private VRPsuStabilizerPuzzle psuStabilizer;
         [SerializeField] private VRFuseItem[] psuSpareFuses = new VRFuseItem[0];
         [SerializeField] private VRRamWinch ramWinch;
+        [SerializeField] private VRReverseTeleportPortal capsuleDisposalPortal;
 
         [Header("Interaction Tuning")]
         [SerializeField] private float latchRayDistance = 2.6f;
@@ -52,6 +53,14 @@ namespace MicroRepair.VR
         private readonly RaycastHit[] _rayHits = new RaycastHit[16];
         private bool _prepared;
         private bool _sealedWinchRevealed;
+        private bool _doorWasOpenedForDisposal;
+        private bool _everOpened;
+        private bool _spareCapInCapsule = true;
+        private bool _psuPackInCapsule = true;
+        private bool _beaconFlagInCapsule = true;
+        private float _doorClosedForRelatchAt = -1f;
+        private Coroutine _evacuateRoutine;
+        private bool _evacuating;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -60,6 +69,10 @@ namespace MicroRepair.VR
         public bool IsDelivered { get; private set; }
         public bool IsOpened { get; private set; }
         public bool IsPsuPackDeployed { get; private set; }
+        public bool CanRelatchToEvacuate =>
+            IsDelivered && IsOpened && !_evacuating && IsSealedOrderActive() &&
+            (hingedDoor == null || Mathf.Abs(hingedDoor.CurrentAngle) <= 6f) &&
+            _doorClosedForRelatchAt >= 0f && Time.unscaledTime >= _doorClosedForRelatchAt;
         public VRHingedDoor HingedDoor => hingedDoor;
         public Grabbable SpareCapacitor => spareCapacitor;
         public Grabbable PsuSupplyPack => psuSupplyPack;
@@ -83,6 +96,14 @@ namespace MicroRepair.VR
         {
             CacheLidClosedRot();
             _dockMpb = new MaterialPropertyBlock();
+            if (capsuleDisposalPortal == null) capsuleDisposalPortal = GetComponent<VRReverseTeleportPortal>();
+            if (!IsPsuPackDeployed && psuSpareFuses != null)
+            {
+                for (int i = 0; i < psuSpareFuses.Length; i++)
+                {
+                    if (psuSpareFuses[i] != null) psuSpareFuses[i].gameObject.SetActive(false);
+                }
+            }
         }
 
         private void OnDisable()
@@ -92,6 +113,12 @@ namespace MicroRepair.VR
                 StopCoroutine(_lidRoutine);
                 _lidRoutine = null;
             }
+            if (_evacuateRoutine != null)
+            {
+                StopCoroutine(_evacuateRoutine);
+                _evacuateRoutine = null;
+            }
+            _evacuating = false;
         }
 
         private void Update()
@@ -112,10 +139,60 @@ namespace MicroRepair.VR
                     UpdatePcLatchInteraction();
                 }
             }
-            else if (!IsPsuPackDeployed && psuSupplyPack != null && psuDockRoot != null)
+            else
             {
-                UpdatePsuDockPulse();
-                CheckPsuPackDocking();
+                if (!IsPsuPackDeployed && psuSupplyPack != null && psuDockRoot != null)
+                {
+                    UpdatePsuDockPulse();
+                    CheckPsuPackDocking();
+                }
+
+                // Close-door disposal: once the door touches its closed stop (no latches needed),
+                // eligible scrap & stunned bots inside the capsule teleport out to the Workshop Trash Tray!
+                if (hingedDoor != null)
+                {
+                    float ang = Mathf.Abs(hingedDoor.CurrentAngle);
+                    if (ang >= 15f)
+                    {
+                        _doorWasOpenedForDisposal = true;
+                    }
+                    else if (_doorWasOpenedForDisposal && ang <= 3.5f)
+                    {
+                        _doorWasOpenedForDisposal = false;
+                        TryDisposeContentsOnClose();
+                    }
+
+                    if (ang <= 6f)
+                    {
+                        if (_doorClosedForRelatchAt < 0f)
+                        {
+                            _doorClosedForRelatchAt = Time.unscaledTime + 0.35f;
+                        }
+                    }
+                    else
+                    {
+                        _doorClosedForRelatchAt = -1f;
+                        if (ang >= 12f && latches != null)
+                        {
+                            for (int i = 0; i < latches.Length; i++)
+                            {
+                                if (latches[i] != null && !latches[i].IsUnlatched)
+                                {
+                                    latches[i].ForceOpenVisualWithoutNotify();
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (_doorClosedForRelatchAt < 0f)
+                {
+                    _doorClosedForRelatchAt = Time.unscaledTime + 0.35f;
+                }
+
+                if (CanRelatchToEvacuate)
+                {
+                    UpdatePcLatchInteraction(allowRelatch: true);
+                }
             }
         }
 
@@ -169,6 +246,36 @@ namespace MicroRepair.VR
             openLidLocalEuler = euler;
         }
 
+        public void SetDisposalPortal(VRReverseTeleportPortal portal)
+        {
+            capsuleDisposalPortal = portal;
+        }
+
+        public int ForceCloseDoorAndDisposeForTest()
+        {
+            if (hingedDoor != null)
+            {
+                hingedDoor.SetAngleImmediateForTest(0f);
+            }
+            _doorWasOpenedForDisposal = false;
+            return TryDisposeContentsOnClose();
+        }
+
+        private int TryDisposeContentsOnClose()
+        {
+            if (capsuleDisposalPortal == null) capsuleDisposalPortal = GetComponent<VRReverseTeleportPortal>();
+            if (capsuleDisposalPortal == null) return 0;
+
+            int disposed = capsuleDisposalPortal.DisposeAllInsideCapsule(transform);
+            if (disposed > 0)
+            {
+                if (openParticles != null) openParticles.Play();
+                VRHaptics.PulseBoth(0.60f, 0.50f, 0.14f);
+                PCRepairGameManager.Instance?.NotifyRepairProgress($"Капсула отправила в мастерскую ({disposed}) ✓");
+            }
+            return disposed;
+        }
+
         public void PrepareUndelivered()
         {
             if (_prepared && IsDelivered) return;
@@ -176,7 +283,14 @@ namespace MicroRepair.VR
             IsDelivered = false;
             IsOpened = false;
             IsPsuPackDeployed = false;
+            _everOpened = false;
+            _spareCapInCapsule = true;
+            _psuPackInCapsule = true;
+            _beaconFlagInCapsule = true;
             _sealedWinchRevealed = false;
+            _doorWasOpenedForDisposal = false;
+            _doorClosedForRelatchAt = -1f;
+            _evacuating = false;
 
             CacheLidClosedRot();
             if (hingedDoor != null) hingedDoor.SetLockState(true);
@@ -265,7 +379,9 @@ namespace MicroRepair.VR
             _prepared = true;
             IsDelivered = true;
             IsOpened = false;
-            IsPsuPackDeployed = false;
+            _doorWasOpenedForDisposal = false;
+            _doorClosedForRelatchAt = -1f;
+            _evacuating = false;
 
             gameObject.SetActive(true);
             CacheLidClosedRot();
@@ -281,7 +397,7 @@ namespace MicroRepair.VR
                 }
             }
 
-            if (spareCapacitor != null)
+            if (spareCapacitor != null && _spareCapInCapsule)
             {
                 PlaceCargoLocked(spareCapacitor, spareCapMountPoint);
                 var capStation = FindFirstObjectByType<VRCapacitorRepairStation>(FindObjectsInactive.Include);
@@ -291,29 +407,153 @@ namespace MicroRepair.VR
                 }
             }
 
-            if (psuSupplyPack != null)
+            if (psuSupplyPack != null && !IsPsuPackDeployed && _psuPackInCapsule)
             {
                 PlaceCargoLocked(psuSupplyPack, psuPackMountPoint);
             }
 
-            if (IsSealedOrderActive() && beaconFlag != null)
+            if (IsSealedOrderActive() && beaconFlag != null && _beaconFlagInCapsule)
             {
                 PlaceCargoLocked(beaconFlag.GetComponent<Grabbable>(), beaconFlagMountPoint);
             }
-            else if (beaconFlag != null)
+            else if (beaconFlag != null && (!_everOpened || !IsSealedOrderActive()))
             {
                 beaconFlag.gameObject.SetActive(false);
             }
 
             if (ramWinch != null)
             {
-                ramWinch.gameObject.SetActive(false);
+                bool showWinch = IsSealedOrderActive() && (_sealedWinchRevealed || ramWinch.IsActivated || ramWinch.IsCompleted);
+                ramWinch.gameObject.SetActive(showWinch);
             }
 
             if (openParticles != null)
             {
                 openParticles.Play();
             }
+        }
+
+        public void OnReturnedToWorkshop(bool disposeClosedInterior)
+        {
+            if (_evacuateRoutine != null)
+            {
+                StopCoroutine(_evacuateRoutine);
+                _evacuateRoutine = null;
+            }
+            if (_lidRoutine != null)
+            {
+                StopCoroutine(_lidRoutine);
+                _lidRoutine = null;
+            }
+            _evacuating = false;
+
+            if (disposeClosedInterior && IsOpened)
+            {
+                TryDisposeContentsOnClose();
+            }
+
+            bool capRepaired = PCRepairGameManager.Instance != null && PCRepairGameManager.Instance.IsCapacitorRepaired;
+            _spareCapInCapsule = !capRepaired && IsCargoStillInsideCapsule(spareCapacitor);
+            if (_spareCapInCapsule && spareCapacitor != null)
+            {
+                SafeRelease(spareCapacitor);
+                spareCapacitor.gameObject.SetActive(false);
+            }
+
+            _psuPackInCapsule = !IsPsuPackDeployed && IsCargoStillInsideCapsule(psuSupplyPack);
+            if (_psuPackInCapsule && psuSupplyPack != null)
+            {
+                SafeRelease(psuSupplyPack);
+                psuSupplyPack.gameObject.SetActive(false);
+            }
+
+            Grabbable flagGrab = beaconFlag != null ? beaconFlag.GetComponent<Grabbable>() : null;
+            _beaconFlagInCapsule = IsSealedOrderActive() && flagGrab != null && IsCargoStillInsideCapsule(flagGrab);
+            if (_beaconFlagInCapsule && beaconFlag != null)
+            {
+                SafeRelease(flagGrab);
+                beaconFlag.gameObject.SetActive(false);
+            }
+
+            IsDelivered = false;
+            IsOpened = false;
+            _doorWasOpenedForDisposal = false;
+            _doorClosedForRelatchAt = -1f;
+            gameObject.SetActive(false);
+        }
+
+        private bool IsCargoStillInsideCapsule(Grabbable g)
+        {
+            if (!_everOpened) return true;
+            if (g == null || !g.gameObject.activeInHierarchy || g.BeingHeld) return false;
+            Vector3 lp = transform.InverseTransformPoint(g.transform.position);
+            float horizR = Mathf.Sqrt(lp.x * lp.x + lp.z * lp.z);
+            return horizR <= 1.25f && lp.y >= -0.35f && lp.y <= 2.15f;
+        }
+
+        public void NotifyLatchClosed(int index)
+        {
+            if (!IsDelivered || !IsOpened || _evacuating || !IsSealedOrderActive()) return;
+
+            int totalLatches = latches != null && latches.Length > 0 ? latches.Length : 2;
+            int closedCount = totalLatches - UnlatchedCount;
+            if (closedCount == 1)
+            {
+                PCRepairGameManager.Instance?.NotifyRepairProgress("Защёлкни второй замок, чтобы вернуть капсулу в мастерскую");
+            }
+            else if (closedCount >= totalLatches)
+            {
+                if (hingedDoor != null) hingedDoor.SetLockState(true);
+                _evacuating = true;
+                if (_evacuateRoutine != null) StopCoroutine(_evacuateRoutine);
+                _evacuateRoutine = StartCoroutine(EvacuateSealedCapsuleRoutine());
+            }
+        }
+
+        private IEnumerator EvacuateSealedCapsuleRoutine()
+        {
+            yield return new WaitForSeconds(0.22f);
+            _evacuateRoutine = null;
+            CompleteSealedEvacuation();
+        }
+
+        private void CompleteSealedEvacuation()
+        {
+            OnReturnedToWorkshop(disposeClosedInterior: true);
+            PCRepairGameManager.Instance?.SupplyDropManager?.OnCapsuleReturnedFromSealedPc();
+        }
+
+        public bool ForceRelatchForTest(int index)
+        {
+            if (latches == null || index < 0 || index >= latches.Length || latches[index] == null) return false;
+            if (hingedDoor != null) hingedDoor.SetAngleImmediateForTest(0f);
+            _doorClosedForRelatchAt = 0f;
+            latches[index].Relatch(ControllerHand.None);
+            return !latches[index].IsUnlatched;
+        }
+
+        public bool ForceEvacuateImmediateForTest()
+        {
+            if (!IsDelivered) return false;
+            if (hingedDoor != null) hingedDoor.SetAngleImmediateForTest(0f);
+            _doorClosedForRelatchAt = 0f;
+            if (latches != null)
+            {
+                for (int i = 0; i < latches.Length; i++)
+                {
+                    if (latches[i] != null && latches[i].IsUnlatched)
+                    {
+                        latches[i].Relatch(ControllerHand.None);
+                    }
+                }
+            }
+            if (_evacuateRoutine != null)
+            {
+                StopCoroutine(_evacuateRoutine);
+                _evacuateRoutine = null;
+            }
+            CompleteSealedEvacuation();
+            return !IsDelivered && !gameObject.activeInHierarchy;
         }
 
         public void NotifyLatchOpened(int index)
@@ -380,6 +620,8 @@ namespace MicroRepair.VR
         {
             if (IsOpened) return;
             IsOpened = true;
+            _everOpened = true;
+            _doorClosedForRelatchAt = -1f;
 
             if (lidBlockerCollider != null) lidBlockerCollider.enabled = false;
             if (hingedDoor == null && lidPivot != null)
@@ -396,12 +638,12 @@ namespace MicroRepair.VR
                 }
             }
 
-            if (spareCapacitor != null) UnlockCargo(spareCapacitor);
-            if (psuSupplyPack != null) UnlockCargo(psuSupplyPack);
+            if (spareCapacitor != null && _spareCapInCapsule) UnlockCargo(spareCapacitor, allowSnapZone: false);
+            if (psuSupplyPack != null && !IsPsuPackDeployed && _psuPackInCapsule) UnlockCargo(psuSupplyPack);
 
             if (IsSealedOrderActive())
             {
-                if (beaconFlag != null) UnlockCargo(beaconFlag.GetComponent<Grabbable>());
+                if (beaconFlag != null && _beaconFlagInCapsule) UnlockCargo(beaconFlag.GetComponent<Grabbable>());
                 if (ramWinch != null)
                 {
                     _sealedWinchRevealed = true;
@@ -472,16 +714,11 @@ namespace MicroRepair.VR
                 }
             }
 
-            if (ProceduralAudio.HasInstance)
-            {
-                ProceduralAudio.Instance.PlayClick();
-                ProceduralAudio.Instance.PlaySuccess();
-            }
             VRHaptics.PulseBoth(0.75f, 0.65f, 0.16f);
             PCRepairGameManager.Instance?.NotifyRepairProgress("ЗИП БП развёрнут: детали и предохранители готовы ✓");
         }
 
-        private void UpdatePcLatchInteraction()
+        private void UpdatePcLatchInteraction(bool allowRelatch = false)
         {
             Camera cam = GetMainCamera();
             if (cam == null) return;
@@ -495,7 +732,9 @@ namespace MicroRepair.VR
             {
                 var latch = _rayHits[i].collider.GetComponent<VRSupplyLatch>();
                 if (latch == null) latch = _rayHits[i].collider.GetComponentInParent<VRSupplyLatch>();
-                if (latch != null && latch.Owner == this && !latch.IsUnlatched && _rayHits[i].distance < bestDist)
+                bool validState = latch != null && latch.Owner == this &&
+                    (!allowRelatch ? !latch.IsUnlatched : latch.CanRelatchNow);
+                if (validState && _rayHits[i].distance < bestDist)
                 {
                     bestDist = _rayHits[i].distance;
                     bestLatch = latch;
@@ -508,7 +747,8 @@ namespace MicroRepair.VR
             bool uiBlocked = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
             if (!uiBlocked && WasPcInteractPressed())
             {
-                bestLatch.Unlatch(ControllerHand.None);
+                if (!allowRelatch) bestLatch.Unlatch(ControllerHand.None);
+                else bestLatch.Relatch(ControllerHand.None);
             }
         }
 
@@ -565,14 +805,14 @@ namespace MicroRepair.VR
             }
         }
 
-        private static void UnlockCargo(Grabbable g)
+        private static void UnlockCargo(Grabbable g, bool allowSnapZone = true)
         {
             if (g == null) return;
             g.gameObject.SetActive(true);
             g.transform.SetParent(null, true);
             g.UpdateOriginalParent(null);
             g.ForceDisableKinematicOnDrop = true;
-            g.CanBeSnappedToSnapZone = true;
+            g.CanBeSnappedToSnapZone = allowSnapZone;
 
             var rb = g.GetComponent<Rigidbody>();
             if (rb != null)

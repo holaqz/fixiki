@@ -22,10 +22,7 @@ namespace MicroRepair.VR
         [SerializeField] private float probeHoldSeconds = 0.35f;
         [SerializeField] private float botProbeHoldSeconds = 0.28f;
         [SerializeField] private float targetCooldownSeconds = 1.10f;
-        [SerializeField] private float vrProbeRayLength = 0.85f;
-        [SerializeField] private float vrBotRayLength = 1.85f;
-        [SerializeField] private float vrBotRayRadius = 0.16f;
-        [SerializeField] private float vrTouchRadius = 0.08f;
+        [SerializeField] private float vrTouchRadius = 0.11f;
         [SerializeField] private float pcProbeMaxDistance = 1.80f;
         [SerializeField] private float showDotNearDistance = 0.85f;
         [SerializeField] private float targetRefreshInterval = 1.5f;
@@ -75,15 +72,13 @@ namespace MicroRepair.VR
 
         public void ApplyVrProbeTuning()
         {
-            vrProbeRayLength = 0.85f;
-            vrBotRayLength = 1.85f;
-            vrBotRayRadius = 0.16f;
+            vrTouchRadius = 0.11f;
             botProbeHoldSeconds = 0.28f;
         }
 
         private void Start()
         {
-            if (vrProbeRayLength < 0.75f) ApplyVrProbeTuning();
+            if (vrTouchRadius < 0.10f) ApplyVrProbeTuning();
             CreateVisuals();
             DiscoverHands();
             RefreshTargets();
@@ -216,7 +211,7 @@ namespace MicroRepair.VR
 
                 _chargeTimer += Time.deltaTime;
                 DrawCracklingArc(contactA, contactB, new Color(0.18f, 0.92f, 1f), 0.035f);
-                if (_pomogator != null)
+                if (_pomogator != null && !(activeTarget is VRSaboteurBot))
                 {
                     _pomogator.NotifyProbeCharging();
                 }
@@ -347,7 +342,7 @@ namespace MicroRepair.VR
             {
                 _pomogator = FindFirstObjectByType<VRPomogator>();
             }
-            if (_pomogator != null)
+            if (_pomogator != null && !(target is VRSaboteurBot) && !string.IsNullOrEmpty(face))
             {
                 _pomogator.ShowDiagnosticReading(face, col, 3.4f, midPoint);
             }
@@ -362,78 +357,23 @@ namespace MicroRepair.VR
             }
 
             VRHaptics.PulseBoth(isFaulty ? 0.55f : 0.35f, isFaulty ? 0.5f : 0.4f, isFaulty ? 0.14f : 0.08f);
-            mgr?.NotifyRepairProgress(statusMessage, isFaulty);
+            if (!string.IsNullOrEmpty(statusMessage))
+            {
+                mgr?.NotifyRepairProgress(statusMessage, isFaulty);
+            }
             TriggerArcFlash(contactA, contactB, col);
         }
 
+        private readonly RaycastHit[] _rayBuffer = new RaycastHit[24];
+
         private IFingerProbeTarget FindVrRayOrTouchTarget(Vector3 leftTip, Vector3 rightTip)
         {
-            // 1. Two-finger laser ray aiming (both rays must hit the exact same target)
-            bool leftPointing = leftHandController != null && leftHandController.PointAmount > 0.25f;
-            bool rightPointing = rightHandController != null && rightHandController.PointAmount > 0.25f;
-            bool showRays = leftPointing || rightPointing
-                || IsNearAnyTarget(leftTip, showDotNearDistance)
-                || IsNearAnyTarget(rightTip, showDotNearDistance)
-                || IsNearBot(leftTip, 2.0f)
-                || IsNearBot(rightTip, 2.0f);
+            // VR mode uses physical two-finger touch only (no laser rays from fingers)
+            HideAimRays();
 
-            IFingerProbeTarget leftRayTarget = null;
-            IFingerProbeTarget rightRayTarget = null;
+            IFingerProbeTarget bestTarget = null;
+            float bestScore = float.MaxValue;
 
-            if (showRays && leftGrabber != null && rightGrabber != null)
-            {
-                Vector3 leftDir = leftGrabber.transform.forward;
-                Vector3 rightDir = rightGrabber.transform.forward;
-                Vector3 leftEnd = leftTip + leftDir * vrProbeRayLength;
-                Vector3 rightEnd = rightTip + rightDir * vrProbeRayLength;
-
-                if (Physics.Raycast(leftTip, leftDir, out RaycastHit hitL, vrProbeRayLength, ~0, QueryTriggerInteraction.Collide))
-                {
-                    leftEnd = hitL.point;
-                    leftRayTarget = ResolveProbeTarget(hitL.collider);
-                }
-                if (leftRayTarget == null && Physics.SphereCast(leftTip, vrBotRayRadius, leftDir, out RaycastHit botHitL, vrBotRayLength, ~0, QueryTriggerInteraction.Collide))
-                {
-                    var b = botHitL.collider.GetComponentInParent<VRSaboteurBot>();
-                    if (b != null && b.CanBeFingerProbed)
-                    {
-                        leftRayTarget = b;
-                        leftEnd = botHitL.point;
-                    }
-                }
-
-                if (Physics.Raycast(rightTip, rightDir, out RaycastHit hitR, vrProbeRayLength, ~0, QueryTriggerInteraction.Collide))
-                {
-                    rightEnd = hitR.point;
-                    rightRayTarget = ResolveProbeTarget(hitR.collider);
-                }
-                if (rightRayTarget == null && Physics.SphereCast(rightTip, vrBotRayRadius, rightDir, out RaycastHit botHitR, vrBotRayLength, ~0, QueryTriggerInteraction.Collide))
-                {
-                    var b = botHitR.collider.GetComponentInParent<VRSaboteurBot>();
-                    if (b != null && b.CanBeFingerProbed)
-                    {
-                        rightRayTarget = b;
-                        rightEnd = botHitR.point;
-                    }
-                }
-
-                Color colL = leftRayTarget != null ? new Color(0.20f, 1.0f, 0.72f, 0.92f) : new Color(0.16f, 0.80f, 1.0f, 0.45f);
-                Color colR = rightRayTarget != null ? new Color(0.20f, 1.0f, 0.72f, 0.92f) : new Color(1.0f, 0.36f, 0.26f, 0.45f);
-                DrawAimRay(_leftRayRenderer, leftTip, leftEnd, colL);
-                DrawAimRay(_rightRayRenderer, rightTip, rightEnd, colR);
-
-                if (leftRayTarget != null && leftRayTarget == rightRayTarget &&
-                    leftRayTarget.IsAlive() && leftRayTarget.CanBeFingerProbed && !IsOnCooldown(leftRayTarget))
-                {
-                    return leftRayTarget;
-                }
-            }
-            else
-            {
-                HideAimRays();
-            }
-
-            // 2. Tight direct physical fingertip contact fallback
             for (int i = 0; i < _targets.Count; i++)
             {
                 IFingerProbeTarget t = _targets[i];
@@ -442,18 +382,30 @@ namespace MicroRepair.VR
 
                 float r = t is VRSaboteurBot
                     ? Mathf.Max(vrTouchRadius, Mathf.Min(0.45f, t.FingerProbeRadius))
-                    : Mathf.Min(vrTouchRadius, Mathf.Max(0.02f, t.FingerProbeRadius));
+                    : Mathf.Min(Mathf.Max(vrTouchRadius, 0.11f), Mathf.Max(0.04f, t.FingerProbeRadius));
                 Vector3 a = t.ProbeContactA;
                 Vector3 b = t.ProbeContactB;
 
-                bool directMatch = Vector3.Distance(leftTip, a) <= r && Vector3.Distance(rightTip, b) <= r;
-                bool swappedMatch = Vector3.Distance(leftTip, b) <= r && Vector3.Distance(rightTip, a) <= r;
+                float dLA = Vector3.Distance(leftTip, a);
+                float dRB = Vector3.Distance(rightTip, b);
+                float dLB = Vector3.Distance(leftTip, b);
+                float dRA = Vector3.Distance(rightTip, a);
+
+                bool directMatch = dLA <= r && dRB <= r;
+                bool swappedMatch = dLB <= r && dRA <= r;
                 if (directMatch || swappedMatch)
                 {
-                    return t;
+                    float score = directMatch && swappedMatch
+                        ? Mathf.Min(dLA + dRB, dLB + dRA)
+                        : (directMatch ? (dLA + dRB) : (dLB + dRA));
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestTarget = t;
+                    }
                 }
             }
-            return null;
+            return bestTarget;
         }
 
         private Camera GetMainCamera()
@@ -475,19 +427,20 @@ namespace MicroRepair.VR
 
             Ray ray = new Ray(cam.transform.position, cam.transform.forward);
             endPoint = ray.origin + ray.direction * pcProbeMaxDistance;
+            Transform rigRoot = cam.transform.root;
 
-            IFingerProbeTarget target = null;
-            if (Physics.Raycast(ray, out RaycastHit hit, pcProbeMaxDistance, ~0, QueryTriggerInteraction.Collide))
+            IFingerProbeTarget target = CastIgnoringRig(ray.origin, ray.direction, pcProbeMaxDistance, 0f, rigRoot, false, out Vector3 hitPt);
+            if (target != null)
             {
-                endPoint = hit.point;
-                target = ResolveProbeTarget(hit.collider);
+                endPoint = hitPt;
             }
-            else if (Physics.SphereCast(ray, 0.025f, out RaycastHit sHit, pcProbeMaxDistance, ~0, QueryTriggerInteraction.Collide))
+            else
             {
-                IFingerProbeTarget candidate = ResolveProbeTarget(sHit.collider);
+                if (hitPt != Vector3.zero) endPoint = hitPt;
+                IFingerProbeTarget candidate = CastIgnoringRig(ray.origin, ray.direction, pcProbeMaxDistance, 0.025f, rigRoot, false, out Vector3 sHitPt);
                 if (candidate != null)
                 {
-                    endPoint = sHit.point;
+                    endPoint = sHitPt;
                     target = candidate;
                 }
             }
@@ -501,6 +454,60 @@ namespace MicroRepair.VR
                 }
             }
 
+            return null;
+        }
+
+        private IFingerProbeTarget CastIgnoringRig(
+            Vector3 origin, Vector3 dir, float maxDist, float radius,
+            Transform rigRoot, bool botsOnly, out Vector3 hitPoint)
+        {
+            hitPoint = Vector3.zero;
+            int count = radius > 0.001f
+                ? Physics.SphereCastNonAlloc(origin, radius, dir, _rayBuffer, maxDist, ~0, QueryTriggerInteraction.Collide)
+                : Physics.RaycastNonAlloc(origin, dir, _rayBuffer, maxDist, ~0, QueryTriggerInteraction.Collide);
+
+            IFingerProbeTarget bestTarget = null;
+            float bestTargetDist = float.MaxValue;
+            float closestWallDist = float.MaxValue;
+            Vector3 closestWallPt = Vector3.zero;
+
+            for (int i = 0; i < count; i++)
+            {
+                var h = _rayBuffer[i];
+                if (h.collider == null) continue;
+                Transform ht = h.collider.transform;
+                if (rigRoot != null && (ht == rigRoot || ht.IsChildOf(rigRoot))) continue;
+
+                IFingerProbeTarget cand = botsOnly
+                    ? h.collider.GetComponentInParent<VRSaboteurBot>()
+                    : ResolveProbeTarget(h.collider);
+
+                if (cand != null && cand.IsAlive() && cand.CanBeFingerProbed)
+                {
+                    if (h.distance < bestTargetDist)
+                    {
+                        bestTargetDist = h.distance;
+                        bestTarget = cand;
+                        hitPoint = h.point;
+                    }
+                    continue;
+                }
+
+                if (!h.collider.isTrigger && h.distance < closestWallDist)
+                {
+                    closestWallDist = h.distance;
+                    closestWallPt = h.point;
+                }
+            }
+
+            if (bestTarget != null && bestTargetDist <= closestWallDist + 0.08f)
+            {
+                return bestTarget;
+            }
+            if (closestWallDist < float.MaxValue)
+            {
+                hitPoint = closestWallPt;
+            }
             return null;
         }
 
@@ -545,18 +552,6 @@ namespace MicroRepair.VR
                 _rightDotGo.transform.position = rightTip;
                 if (_rightDotGo.activeSelf != showRight) _rightDotGo.SetActive(showRight);
             }
-        }
-
-        private bool IsNearBot(Vector3 point, float maxDist)
-        {
-            float maxSqr = maxDist * maxDist;
-            for (int i = 0; i < _targets.Count; i++)
-            {
-                if (!(_targets[i] is VRSaboteurBot bot) || !bot.IsAlive() || !bot.CanBeFingerProbed) continue;
-                Vector3 mid = (bot.ProbeContactA + bot.ProbeContactB) * 0.5f;
-                if ((point - mid).sqrMagnitude <= maxSqr) return true;
-            }
-            return false;
         }
 
         private bool IsNearAnyTarget(Vector3 point, float maxDist)

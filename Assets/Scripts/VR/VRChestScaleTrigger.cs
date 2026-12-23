@@ -74,13 +74,30 @@ namespace MicroRepair.VR
 
         private void EvaluateHandPresenceAndInput()
         {
+            var menu = FindFirstObjectByType<VRInGameMenuController>();
+            if (menu != null && (menu.IsPauseOpen || menu.IsCompleteOverlayOpen))
+            {
+                if (_leftInside || _rightInside) UpdateVisual(false);
+                _leftInside = false;
+                _rightInside = false;
+                return;
+            }
+            var pomo = FindFirstObjectByType<VRPomogator>();
+            if (pomo != null && pomo.IsMenuOpen)
+            {
+                if (_leftInside || _rightInside) UpdateVisual(false);
+                _leftInside = false;
+                _rightInside = false;
+                return;
+            }
+
             bool leftNow = false;
             bool rightNow = false;
 
             for (int i = 0; i < _grabbers.Count; i++)
             {
                 var g = _grabbers[i];
-                if (g == null || !g.gameObject.activeInHierarchy) continue;
+                if (g == null || !g.gameObject.activeInHierarchy || g.HoldingItem) continue;
 
                 float dist = Vector3.Distance(g.transform.position, transform.position);
                 if (dist <= touchRadius)

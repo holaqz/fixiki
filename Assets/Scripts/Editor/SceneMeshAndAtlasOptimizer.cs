@@ -1371,6 +1371,39 @@ namespace MicroRepair.Editor
                 int postActiveFuses = 0;
                 if (spareFuses != null) foreach (var f in spareFuses) if (f != null && f.gameObject.activeInHierarchy) postActiveFuses++;
                 Check(spareFuses != null && postActiveFuses == spareFuses.Length, $"All spare fuses active after deploy ({postActiveFuses}/{spareFuses?.Length ?? 0})");
+
+                // Verify cleanup tracks delivered capsule and return works cleanly
+                var capCleanup = mgr.CleanupManager;
+                if (capCleanup != null)
+                {
+                    var rem = capCleanup.GetRemainingItemNames();
+                    bool hasCap = rem.Exists(n => n != null && n.Contains("капсула ЗИП"));
+                    Check(hasCap, "Cleanup checklist tracks delivered Giant_Supply_Container");
+                }
+                if (!mgr.IsSealedOrder)
+                {
+                    Check(supplyMgr.MacroContainer != null && supplyMgr.MacroContainer.enabled, "Docked Open PC Macro_Supply_Container stays grabbable (enabled=true)");
+                    Check(supplyMgr.ForceUndockOpenPcForTest() && !supplyMgr.IsDelivered && !giant.gameObject.activeInHierarchy && supplyMgr.MacroContainer.gameObject.activeInHierarchy,
+                        "Open PC capsule pull-out hides Giant_Supply_Container");
+                    if (capCleanup != null)
+                    {
+                        var remAfter = capCleanup.GetRemainingItemNames();
+                        Check(!remAfter.Exists(n => n != null && n.Contains("капсула ЗИП")), "Cleanup removes capsule once returned");
+                    }
+                    Check(supplyMgr.ForceDeliverForTest() && giant.IsPsuPackDeployed, "Re-delivering Open PC capsule preserves IsPsuPackDeployed=true");
+                }
+                else
+                {
+                    Check(giant.ForceEvacuateImmediateForTest() && !supplyMgr.IsDelivered && !giant.gameObject.activeInHierarchy && supplyMgr.MacroContainer.gameObject.activeInHierarchy,
+                        "Sealed PC re-latch evacuates Giant_Supply_Container back to Workshop desk");
+                    if (capCleanup != null)
+                    {
+                        var remAfter = capCleanup.GetRemainingItemNames();
+                        Check(!remAfter.Exists(n => n != null && n.Contains("капсула ЗИП")), "Cleanup removes capsule once evacuated");
+                    }
+                    Check(supplyMgr.ForceDeliverForTest() && giant.IsPsuPackDeployed, "Re-delivering Sealed PC capsule preserves IsPsuPackDeployed=true");
+                }
+                Check(supplyMgr.HasBeenDelivered && mgr.IsSupplyDelivered, "Diagnostic Board Step 1 stays checked after capsule return/redelivery");
             }
 
             // Single PSU test button verification (Center_Test_Button removed, East_Test_Button kept)
@@ -1384,14 +1417,49 @@ namespace MicroRepair.Editor
             Check(shieldHinged != null && shieldHinged.HasHandle, "PSU_Fuse_Shield_Door has shop-style pull handle");
             if (shieldPanel != null && stab != null)
             {
+                var preCleanup = mgr.CleanupManager;
+                var allPsuPartsPre = UnityEngine.Object.FindObjectsByType<MicroRepair.VR.VRPsuComponentPart>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                if (preCleanup != null && allPsuPartsPre.Length > 0)
+                {
+                    Check(!preCleanup.IsItemCurrentlyDisposable(allPsuPartsPre[0].gameObject),
+                        "PSU stabilizer parts rejected as non-disposable BEFORE circuit solved");
+                }
                 Check(shieldPanel.IsElectromagneticallyLocked, "PSU_Fuse_Shield_Door starts electromagnetically locked");
                 bool openedEarly = shieldPanel.ForceOpenForTest(MicroRepair.VR.ScrewHeadType.Star);
-                Check(!openedEarly && !shieldPanel.IsOpened, "Electro-locked shield door refuses Star screwdriver before PSU circuit solved");
+                Check(shieldPanel.UnscrewedCount == 4, $"All 4 Star screws unscrewable while electro-locked (actual={shieldPanel.UnscrewedCount})");
+                Check(!openedEarly && !shieldPanel.IsOpened && (shieldHinged == null || shieldHinged.IsLocked),
+                    "Electro-locked shield door stays physically locked until PSU circuit solved");
                 bool solved = stab.ForceSolveForTest();
                 Check(solved && stab.IsSolved, "ForceSolveForTest solves active seed & restores PSU circuit");
                 Check(!shieldPanel.IsElectromagneticallyLocked, "Electro-lock releases automatically when PSU stabilizer is solved");
-                bool openedAfter = shieldPanel.ForceOpenForTest(MicroRepair.VR.ScrewHeadType.Star);
-                Check(openedAfter && shieldPanel.IsOpened, "Shield door opens with Star screwdriver after electro-lock release");
+                Check(shieldPanel.IsOpened && (shieldHinged == null || !shieldHinged.IsLocked),
+                    "Shield door unlocks automatically once PSU circuit is solved and screws are removed");
+
+                var allPsuSlots = UnityEngine.Object.FindObjectsByType<MicroRepair.VR.VRPsuComponentSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                int lockedSlots = 0;
+                for (int i = 0; i < allPsuSlots.Length; i++) if (allPsuSlots[i] != null && allPsuSlots[i].IsPermanentlyLocked) lockedSlots++;
+                Check(lockedSlots == allPsuSlots.Length && allPsuSlots.Length == 4, $"All 4 PSU slots permanently locked after solve ({lockedSlots}/{allPsuSlots.Length})");
+
+                var portalForParts = UnityEngine.Object.FindFirstObjectByType<MicroRepair.VR.VRReverseTeleportPortal>(FindObjectsInactive.Include);
+                if (preCleanup != null && portalForParts != null)
+                {
+                    int unusedFound = 0;
+                    int unusedDisposed = 0;
+                    for (int i = 0; i < allPsuPartsPre.Length; i++)
+                    {
+                        var part = allPsuPartsPre[i];
+                        if (part != null && part.SeatedSlot == null)
+                        {
+                            unusedFound++;
+                            bool dispAllowed = preCleanup.IsItemCurrentlyDisposable(part.gameObject);
+                            Check(dispAllowed, $"Unused PSU part {part.name} accepted for capsule disposal after solve");
+                            if (portalForParts.ForceDisposeForTest(part.gameObject)) unusedDisposed++;
+                        }
+                    }
+                    Check(unusedFound == 2 && unusedDisposed == 2, $"Both unused PSU parts disposed cleanly ({unusedDisposed}/{unusedFound})");
+                    var remParts = preCleanup.GetRemainingItemNames();
+                    Check(!remParts.Exists(n => n != null && n.Contains("лишний")), "Cleanup removes unused PSU parts once disposed");
+                }
             }
             else if (stab != null)
             {
@@ -1418,13 +1486,18 @@ namespace MicroRepair.Editor
             }
 
             var cleanup = mgr.CleanupManager;
-            var portal = UnityEngine.Object.FindFirstObjectByType<MicroRepair.VR.VRReverseTeleportPortal>();
+            var portal = UnityEngine.Object.FindFirstObjectByType<MicroRepair.VR.VRReverseTeleportPortal>(FindObjectsInactive.Include);
             Check(cleanup != null && portal != null, "VRPostRepairCleanupManager & VRReverseTeleportPortal present");
-            if (portal != null)
+            if (portal != null && !portal.CapsuleDoorMode)
             {
                 Transform pMouth = portal.transform.Find("Portal_Mouth");
                 float mDist = pMouth != null ? Vector3.Distance(pMouth.position, portal.transform.position) : 999f;
                 Check(mDist < 1.0f, $"VRReverseTeleportPortal Portal_Mouth local offset OK (dist={mDist:F3}m)");
+            }
+            else if (portal != null)
+            {
+                Check(portal.CapsuleDoorMode && portal.gameObject.name == "Giant_Supply_Container",
+                    "Capsule door disposal portal wired on Giant_Supply_Container");
             }
             if (cleanup != null && !mgr.CriticalRepairsComplete)
             {
@@ -1465,6 +1538,26 @@ namespace MicroRepair.Editor
                     if (prevScaleB != MicroRepair.VR.PlayerScaleMode.SmallFixik && mgr.ScaleController != null)
                         mgr.ScaleController.SnapImmediateForTest(prevScaleB);
                 }
+            }
+
+            // Flashlight head-mount slot check
+            var flash = UnityEngine.Object.FindFirstObjectByType<MicroRepair.VR.VRFlashlightTool>(FindObjectsInactive.Include);
+            Check(flash != null, "VRFlashlightTool present");
+            if (flash != null && mgr.ScaleController != null)
+            {
+                var prevScaleF = mgr.CurrentScaleMode;
+                mgr.ScaleController.SnapImmediateForTest(MicroRepair.VR.PlayerScaleMode.SmallFixik);
+                flash.gameObject.SetActive(true);
+                bool mounted = flash.ForceMountToHeadForTest();
+                Check(mounted && flash.IsShoulderMounted && flash.transform.parent == Camera.main?.transform && flash.transform.localPosition.y > 0.1f,
+                    $"Flashlight mounts in head slot above eyes (localPos={flash.transform.localPosition})");
+                mgr.ScaleController.SnapImmediateForTest(MicroRepair.VR.PlayerScaleMode.BigHuman);
+                Check(!flash.gameObject.activeInHierarchy, "Head-mounted flashlight hides cleanly when switching to BigHuman");
+                mgr.ScaleController.SnapImmediateForTest(MicroRepair.VR.PlayerScaleMode.SmallFixik);
+                Check(flash.gameObject.activeInHierarchy && flash.IsShoulderMounted, "Head-mounted flashlight restores cleanly when returning to SmallFixik");
+                flash.ForceDetachFromShoulder();
+                flash.gameObject.SetActive(false);
+                mgr.ScaleController.SnapImmediateForTest(prevScaleF);
             }
 
             if (fails == 0) Debug.Log("<color=#4cd137><b>[VerifyNew PASS] Все проверки новых механик пройдены!</b></color>");

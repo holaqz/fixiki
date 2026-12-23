@@ -768,7 +768,14 @@ namespace MicroRepair.Editor
                 DisablePrimitiveRenderer(giantRam.transform, "RAM_Top_Spine");
                 DisablePrimitiveRenderer(giantRam.transform, "RAM_Gold_Contacts");
                 DisablePrimitiveRenderer(giantRam.transform, "RAM_Visual_Merged");
-                if (ReplaceVisualChild(giantRam.transform, $"{Stage2ModelsDir}/Part_RAM_Stick_Giant.fbx") != null) count++;
+                var ramVis = ReplaceVisualChild(giantRam.transform, $"{Stage2ModelsDir}/Part_RAM_Stick_Giant.fbx");
+                if (ramVis != null)
+                {
+                    // Match installed RAM height & length in Landmark_RamSlotsArea (flush top spine & seated gold pins)
+                    ramVis.transform.localPosition = new Vector3(0f, -1.02f, 0f);
+                    ramVis.transform.localScale = new Vector3(1.10f, 1.38f, 1.10f);
+                    count++;
+                }
             }
 
             var macroRam = FindObjectEvenIfInactive("Macro_RAM_Stick");
@@ -1209,6 +1216,20 @@ namespace MicroRepair.Editor
                     if (doorInst != null)
                     {
                         count++;
+                        // Make capsule door opaque (replace M_Hero_ClearAcrylic slot with M_Hero_SlateDark)
+                        var opaqueMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsDir}/M_Hero_SlateDark.mat");
+                        var doorFrameRend = FindChildRenderer(doorInst, "CapsuleDoor_Frame");
+                        if (doorFrameRend != null && opaqueMat != null)
+                        {
+                            var sm = doorFrameRend.sharedMaterials;
+                            for (int mi = 0; mi < sm.Length; mi++)
+                            {
+                                if (sm[mi] != null && sm[mi].name.Contains("ClearAcrylic"))
+                                    sm[mi] = opaqueMat;
+                            }
+                            doorFrameRend.sharedMaterials = sm;
+                            EditorUtility.SetDirty(doorFrameRend);
+                        }
                         AssignSerializedRenderer(cap.GetComponent<VRHingedDoor>(), "handleRenderer", FindChildRenderer(doorInst, "Door_HandleGrip"));
                     }
                 }

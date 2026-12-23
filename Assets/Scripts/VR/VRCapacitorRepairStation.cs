@@ -119,21 +119,31 @@ namespace MicroRepair.VR
 
         private void Start()
         {
-            if (brokenCapGrabbable != null && !_brokenStartCaptured)
+            if (brokenCapGrabbable != null)
             {
-                _brokenStartLocalPos = brokenCapGrabbable.transform.localPosition;
-                _brokenStartWorldPos = brokenCapGrabbable.transform.position;
-                _brokenStartCaptured = true;
-                CreateBlownCapTemplate();
+                brokenCapGrabbable.CanBeSnappedToSnapZone = false;
+                if (!_brokenStartCaptured)
+                {
+                    _brokenStartLocalPos = brokenCapGrabbable.transform.localPosition;
+                    _brokenStartWorldPos = brokenCapGrabbable.transform.position;
+                    _brokenStartCaptured = true;
+                    CreateBlownCapTemplate();
+                }
             }
 
-            if (newCapGrabbable != null && !_spareOriginCaptured)
+            if (newCapGrabbable != null)
             {
-                _spareOriginPos = newCapGrabbable.transform.position;
-                _spareOriginRot = newCapGrabbable.transform.rotation;
-                _spareOriginParent = newCapGrabbable.transform.parent;
-                _spareOriginCaptured = true;
+                newCapGrabbable.CanBeSnappedToSnapZone = false;
+                if (!_spareOriginCaptured)
+                {
+                    _spareOriginPos = newCapGrabbable.transform.position;
+                    _spareOriginRot = newCapGrabbable.transform.rotation;
+                    _spareOriginParent = newCapGrabbable.transform.parent;
+                    _spareOriginCaptured = true;
+                }
             }
+
+            ExcludeCapacitorsFromPlayerPockets();
 
             if (newCapSnapZone != null)
             {
@@ -287,7 +297,7 @@ namespace MicroRepair.VR
 
             UnlockRigidbodyForFreeHandling(newCapGrabbable);
             newCapGrabbable.enabled = true;
-            newCapGrabbable.CanBeSnappedToSnapZone = true;
+            newCapGrabbable.CanBeSnappedToSnapZone = false;
             newCapGrabbable.ForceDisableKinematicOnDrop = true;
             PCRepairGameManager.Instance?.NotifyRepairProgress("Саботажник утащил неприпаянный конденсатор!", true);
             return true;
@@ -640,6 +650,7 @@ namespace MicroRepair.VR
             if (g != null)
             {
                 g.enabled = false;
+                g.CanBeSnappedToSnapZone = false;
                 g.ForceDisableKinematicOnDrop = true;
             }
             var rb = fresh.GetComponent<Rigidbody>();
@@ -711,13 +722,23 @@ namespace MicroRepair.VR
                         }
                     }
 
-                    if (_spareOriginCaptured)
+                    var supplyMgr = PCRepairGameManager.Instance != null ? PCRepairGameManager.Instance.SupplyDropManager : null;
+                    bool capsuleOpen = supplyMgr != null && supplyMgr.IsDelivered && supplyMgr.IsOpened;
+                    if (capsuleOpen && _spareOriginCaptured)
                     {
                         newCapGrabbable.transform.SetParent(_spareOriginParent, true);
                         newCapGrabbable.UpdateOriginalParent(_spareOriginParent);
                         newCapGrabbable.transform.SetPositionAndRotation(_spareOriginPos, _spareOriginRot);
                     }
+                    else
+                    {
+                        Vector3 safeDrop = GetSocketWorldCenter() + transform.right * 0.55f + Vector3.up * 0.25f;
+                        newCapGrabbable.transform.SetParent(null, true);
+                        newCapGrabbable.UpdateOriginalParent(null);
+                        newCapGrabbable.transform.SetPositionAndRotation(safeDrop, Quaternion.identity);
+                    }
                     newCapGrabbable.gameObject.SetActive(true);
+                    newCapGrabbable.CanBeSnappedToSnapZone = false;
                     newCapGrabbable.ForceDisableKinematicOnDrop = true;
                     newCapGrabbable.enabled = true;
                     var sRb = newCapGrabbable.GetComponent<Rigidbody>();
@@ -729,7 +750,7 @@ namespace MicroRepair.VR
                             sRb.angularVelocity = Vector3.zero;
                         }
                         sRb.constraints = RigidbodyConstraints.None;
-                        sRb.isKinematic = true;
+                        sRb.isKinematic = capsuleOpen && _spareOriginCaptured;
                         sRb.useGravity = true;
                     }
                 }
@@ -793,6 +814,60 @@ namespace MicroRepair.VR
                 if (solderZoneIndicators[i] == null) continue;
                 bool active = heatingPhase && !capacitor.IsContactDone(i);
                 solderZoneIndicators[i].SetActive(active);
+            }
+        }
+
+        private static void ExcludeCapacitorsFromPlayerPockets()
+        {
+            // Only large motherboard capacitors are excluded; compact PSU stabilizer capacitors (PSU_Part_C*) stay pocketable.
+            string[] excludedTokens = { "Capacitor", "Broken_Capacitor", "VR_Spare_Capacitor" };
+            string[] allowedPsuCaps = { "PSU_Part_C0", "PSU_Part_C1", "PSU_Part_C2" };
+            var zones = FindObjectsByType<SnapZone>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < zones.Length; i++)
+            {
+                SnapZone z = zones[i];
+                if (z == null) continue;
+                string zn = z.name;
+                bool isHolster = zn.IndexOf("Holster", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isPocket = isHolster ||
+                                zn.IndexOf("Shoulder", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                zn.IndexOf("Inventory", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                (z.transform.root != null && z.transform.root.name.IndexOf("XR_Rig", System.StringComparison.OrdinalIgnoreCase) >= 0);
+                if (!isPocket) continue;
+
+                if (z.OnlyAllowNames != null)
+                {
+                    for (int k = z.OnlyAllowNames.Count - 1; k >= 0; k--)
+                    {
+                        string entry = z.OnlyAllowNames[k];
+                        if (string.IsNullOrEmpty(entry)) continue;
+                        if (entry.IndexOf("Capacitor", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            z.OnlyAllowNames.RemoveAt(k);
+                        }
+                    }
+
+                    if (isHolster && z.OnlyAllowNames.Count > 0)
+                    {
+                        for (int p = 0; p < allowedPsuCaps.Length; p++)
+                        {
+                            if (!z.OnlyAllowNames.Contains(allowedPsuCaps[p]))
+                            {
+                                z.OnlyAllowNames.Add(allowedPsuCaps[p]);
+                            }
+                        }
+                    }
+                }
+
+                if (z.ExcludeTransformNames == null) z.ExcludeTransformNames = new System.Collections.Generic.List<string>();
+                z.ExcludeTransformNames.Remove("PSU_Part_C");
+                for (int t = 0; t < excludedTokens.Length; t++)
+                {
+                    if (!z.ExcludeTransformNames.Contains(excludedTokens[t]))
+                    {
+                        z.ExcludeTransformNames.Add(excludedTokens[t]);
+                    }
+                }
             }
         }
 

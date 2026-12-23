@@ -323,7 +323,13 @@ namespace MicroRepair.VR
         public void ProbeWithMultimeter(out bool isBlown, out int amps)
         {
             amps = requiredAmps;
-            isBlown = !IsRepaired;
+            bool wiggling = _state == FuseSlotState.BlownWigglingX ||
+                            _state == FuseSlotState.BlownWigglingZ ||
+                            _state == FuseSlotState.BlownReadyToPull;
+            isBlown = _state == FuseSlotState.BlownSeated ||
+                      (wiggling && !_extractingIntact) ||
+                      _state == FuseSlotState.ReplacedWrong ||
+                      _state == FuseSlotState.Empty;
             if (isBlown) IsDiagnosed = true;
             RefreshVisuals();
         }
@@ -487,10 +493,10 @@ namespace MicroRepair.VR
             Grabber g = blownFuseGrabbable.GetPrimaryGrabber();
             if (g == null) return;
 
-            Vector3 handPos = g.transform.position;
+            Vector3 localHand = transform.InverseTransformPoint(g.transform.position);
             if (!_hasVrSample)
             {
-                _lastVrSamplePos = handPos;
+                _lastVrSamplePos = localHand;
                 _hasVrSample = true;
                 _lastVrDirSign = 0;
                 return;
@@ -498,39 +504,35 @@ namespace MicroRepair.VR
 
             if (_state == FuseSlotState.Intact || _state == FuseSlotState.BlownSeated || _state == FuseSlotState.BlownWigglingX)
             {
-                if (_state == FuseSlotState.Intact) _extractingIntact = true;
-                else if (_state == FuseSlotState.BlownSeated) _extractingIntact = false;
-
-                _state = FuseSlotState.BlownWigglingX;
-                float dx = handPos.x - _lastVrSamplePos.x;
+                float dx = localHand.x - _lastVrSamplePos.x;
                 if (Mathf.Abs(dx) >= vrOscillateAmplitude)
                 {
                     int sign = dx > 0 ? 1 : -1;
                     if (sign != _lastVrDirSign)
                     {
                         _lastVrDirSign = sign;
-                        _lastVrSamplePos = handPos;
+                        _lastVrSamplePos = localHand;
                         RegisterSwing(isXAxis: true, sign: sign, hand: hand);
                     }
                 }
             }
             else if (_state == FuseSlotState.BlownWigglingZ)
             {
-                float dz = handPos.z - _lastVrSamplePos.z;
-                if (Mathf.Abs(dz) >= vrOscillateAmplitude)
+                float dy = localHand.y - _lastVrSamplePos.y;
+                if (Mathf.Abs(dy) >= vrOscillateAmplitude)
                 {
-                    int sign = dz > 0 ? 1 : -1;
+                    int sign = dy > 0 ? 1 : -1;
                     if (sign != _lastVrDirSign)
                     {
                         _lastVrDirSign = sign;
-                        _lastVrSamplePos = handPos;
+                        _lastVrSamplePos = localHand;
                         RegisterSwing(isXAxis: false, sign: sign, hand: hand);
                     }
                 }
             }
             else if (_state == FuseSlotState.BlownReadyToPull)
             {
-                float pullDist = Vector3.Distance(handPos, transform.position);
+                float pullDist = Vector3.Distance(g.transform.position, transform.position);
                 if (pullDist >= vrPullDistance + 0.30f)
                 {
                     CompleteExtraction(hand);
@@ -542,10 +544,6 @@ namespace MicroRepair.VR
         {
             if (_state == FuseSlotState.Intact || _state == FuseSlotState.BlownSeated || _state == FuseSlotState.BlownWigglingX)
             {
-                if (_state == FuseSlotState.Intact) _extractingIntact = true;
-                else if (_state == FuseSlotState.BlownSeated) _extractingIntact = false;
-
-                _state = FuseSlotState.BlownWigglingX;
                 int keySign = ReadKeyPairSign(left: true);
                 float mouseDelta = ReadMouseDelta(axisX: true);
                 if (Mathf.Abs(mouseDelta) > 0.01f)
@@ -595,6 +593,17 @@ namespace MicroRepair.VR
 
         private void RegisterSwing(bool isXAxis, int sign, ControllerHand hand)
         {
+            if (_state == FuseSlotState.Intact)
+            {
+                _extractingIntact = true;
+                _state = FuseSlotState.BlownWigglingX;
+            }
+            else if (_state == FuseSlotState.BlownSeated)
+            {
+                _extractingIntact = false;
+                _state = FuseSlotState.BlownWigglingX;
+            }
+
             if (isXAxis)
             {
                 _xSwings++;
@@ -1236,7 +1245,7 @@ namespace MicroRepair.VR
             {
                 _state = FuseSlotState.ReplacedWrong;
                 InstalledWrongAmps = 0;
-                ProceduralAudio.Instance.PlayRatchet();
+                ProceduralAudio.Instance.PlayErrorBuzz();
                 PulseClickIn(hand, 0.55f, 0.40f, 0.08f);
                 RefreshVisuals();
                 mgr?.NotifyRepairProgress(
@@ -1255,7 +1264,7 @@ namespace MicroRepair.VR
             {
                 _state = FuseSlotState.ReplacedWrong;
                 InstalledWrongAmps = fuse.NominalAmps;
-                ProceduralAudio.Instance.PlayRatchet();
+                ProceduralAudio.Instance.PlayErrorBuzz();
                 PulseClickIn(hand, 0.55f, 0.40f, 0.08f);
                 RefreshVisuals();
                 mgr?.NotifyRepairProgress(
@@ -1353,6 +1362,10 @@ namespace MicroRepair.VR
         {
             if (_installedItem != null)
             {
+                if (_installedItem.Grabbable != null && _installedItem.Grabbable.BeingHeld)
+                {
+                    _installedItem.Grabbable.DropItem(false, true);
+                }
                 _installedItem.transform.SetParent(null, true);
                 _installedItem.IsSeatedInSlot = false;
                 if (pushForward)

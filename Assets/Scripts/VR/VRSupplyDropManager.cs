@@ -14,6 +14,7 @@ namespace MicroRepair.VR
         [SerializeField] private Grabbable macroContainer;
         [SerializeField] private Transform openPcDropZoneCenter;
         [SerializeField] private float macroDockAcceptRadius = 0.095f;
+        [SerializeField] private float macroUndockPullRadius = 0.13f;
         [SerializeField] private Vector3 openPcDropHalfExtents = new Vector3(0.28f, 0.22f, 0.30f);
         [SerializeField] private GameObject openPcDropGlow;
         [SerializeField] private VRTeleportUrn teleportUrn;
@@ -23,6 +24,11 @@ namespace MicroRepair.VR
         [SerializeField] private VRSupplyContainerController giantContainer;
 
         private float _lastWarningTime = -10f;
+        private float _redockBlockedUntil = -1f;
+        private bool _dockedInOpenPc;
+        private Vector3 _macroDeskPos;
+        private Quaternion _macroDeskRot;
+        private bool _macroDeskCached;
         private MaterialPropertyBlock _glowMpb;
         private Renderer _glowRenderer;
 
@@ -31,6 +37,7 @@ namespace MicroRepair.VR
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public bool IsDelivered { get; private set; }
+        public bool HasBeenDelivered { get; private set; }
         public bool IsOpened => giantContainer != null && giantContainer.IsOpened;
         public bool IsPsuPackDeployed => giantContainer != null && giantContainer.IsPsuPackDeployed;
         public Grabbable MacroContainer => macroContainer;
@@ -39,11 +46,20 @@ namespace MicroRepair.VR
         private void Awake()
         {
             _glowMpb = new MaterialPropertyBlock();
+            CacheMacroDeskPose();
             if (openPcDropGlow != null)
             {
                 _glowRenderer = openPcDropGlow.GetComponentInChildren<Renderer>(true);
                 openPcDropGlow.SetActive(false);
             }
+        }
+
+        private void CacheMacroDeskPose()
+        {
+            if (_macroDeskCached || macroContainer == null) return;
+            _macroDeskPos = macroContainer.transform.position;
+            _macroDeskRot = macroContainer.transform.rotation;
+            _macroDeskCached = true;
         }
 
         private void Start()
@@ -62,9 +78,44 @@ namespace MicroRepair.VR
 
         private void Update()
         {
-            if (IsDelivered || macroContainer == null || !macroContainer.gameObject.activeInHierarchy)
+            if (IsDelivered)
             {
                 if (openPcDropGlow != null && openPcDropGlow.activeSelf) openPcDropGlow.SetActive(false);
+                if (_dockedInOpenPc && macroContainer != null && macroContainer.gameObject.activeInHierarchy && openPcDropZoneCenter != null)
+                {
+                    float dist = Vector3.Distance(macroContainer.transform.position, openPcDropZoneCenter.position);
+                    if (dist > macroUndockPullRadius)
+                    {
+                        UndockFromOpenPc();
+                    }
+                    else if (!macroContainer.BeingHeld)
+                    {
+                        macroContainer.transform.SetPositionAndRotation(openPcDropZoneCenter.position, openPcDropZoneCenter.rotation);
+                        var rb = macroContainer.GetComponent<Rigidbody>();
+                        if (rb != null)
+                        {
+                            if (!rb.isKinematic)
+                            {
+                                rb.linearVelocity = Vector3.zero;
+                                rb.angularVelocity = Vector3.zero;
+                            }
+                            rb.constraints = RigidbodyConstraints.None;
+                            rb.isKinematic = true;
+                            rb.useGravity = true;
+                        }
+                    }
+                }
+                return;
+            }
+
+            if (macroContainer == null || !macroContainer.gameObject.activeInHierarchy)
+            {
+                if (openPcDropGlow != null && openPcDropGlow.activeSelf) openPcDropGlow.SetActive(false);
+                return;
+            }
+
+            if (Time.unscaledTime < _redockBlockedUntil)
+            {
                 return;
             }
 
@@ -144,6 +195,7 @@ namespace MicroRepair.VR
             teleportUrn = urn;
             macroDropParticles = dropVfx;
             giantContainer = giantBox;
+            CacheMacroDeskPose();
 
             if (openPcDropGlow != null)
             {
@@ -167,10 +219,68 @@ namespace MicroRepair.VR
             return IsDelivered;
         }
 
+        public bool ForceUndockOpenPcForTest()
+        {
+            if (!IsDelivered || !_dockedInOpenPc) return false;
+            CacheMacroDeskPose();
+            if (macroContainer != null)
+            {
+                macroContainer.transform.SetPositionAndRotation(_macroDeskPos, _macroDeskRot);
+            }
+            UndockFromOpenPc();
+            return !IsDelivered && (giantContainer == null || !giantContainer.gameObject.activeInHierarchy);
+        }
+
+        public void OnCapsuleReturnedFromSealedPc()
+        {
+            IsDelivered = false;
+            _dockedInOpenPc = false;
+            _redockBlockedUntil = Time.unscaledTime + 1.0f;
+            CacheMacroDeskPose();
+
+            if (macroContainer != null)
+            {
+                macroContainer.transform.SetParent(null, true);
+                macroContainer.UpdateOriginalParent(null);
+                macroContainer.transform.SetPositionAndRotation(_macroDeskPos, _macroDeskRot);
+                var rb = macroContainer.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.constraints = RigidbodyConstraints.None;
+                    rb.isKinematic = false;
+                    rb.useGravity = true;
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                macroContainer.ForceDisableKinematicOnDrop = true;
+                macroContainer.CanBeSnappedToSnapZone = false;
+                macroContainer.enabled = true;
+                macroContainer.gameObject.SetActive(true);
+            }
+
+            if (macroDropParticles != null) macroDropParticles.Play();
+            VRHaptics.PulseBoth(0.65f, 0.55f, 0.14f);
+            PCRepairGameManager.Instance?.NotifyRepairProgress("Капсула ЗИП вернулась на верстак в мастерской ✓");
+        }
+
+        private void UndockFromOpenPc()
+        {
+            IsDelivered = false;
+            _dockedInOpenPc = false;
+            _redockBlockedUntil = Time.unscaledTime + 1.0f;
+            giantContainer?.OnReturnedToWorkshop(disposeClosedInterior: true);
+
+            if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
+            VRHaptics.PulseBoth(0.55f, 0.45f, 0.10f);
+            PCRepairGameManager.Instance?.NotifyRepairProgress("Капсула ЗИП извлечена из ПК ✓");
+        }
+
         private void DeliverContainer(bool dockPhysicallyInOpenPc)
         {
             if (IsDelivered) return;
             IsDelivered = true;
+            HasBeenDelivered = true;
+            CacheMacroDeskPose();
 
             if (macroContainer != null)
             {
@@ -179,8 +289,12 @@ namespace MicroRepair.VR
 
                 if (dockPhysicallyInOpenPc && openPcDropZoneCenter != null)
                 {
-                    // Dock 1:1 capsule physically inside the open PC case at the exact projected spot!
-                    macroContainer.enabled = false;
+                    // Dock 1:1 capsule physically inside the open PC case; keep grabbable so Big Human can pull it back out!
+                    _dockedInOpenPc = true;
+                    macroContainer.transform.SetParent(null, true);
+                    macroContainer.UpdateOriginalParent(null);
+                    macroContainer.transform.SetPositionAndRotation(openPcDropZoneCenter.position, openPcDropZoneCenter.rotation);
+                    macroContainer.ForceDisableKinematicOnDrop = true;
                     var rb = macroContainer.GetComponent<Rigidbody>();
                     if (rb != null)
                     {
@@ -189,16 +303,16 @@ namespace MicroRepair.VR
                             rb.linearVelocity = Vector3.zero;
                             rb.angularVelocity = Vector3.zero;
                         }
+                        rb.constraints = RigidbodyConstraints.None;
                         rb.isKinematic = true;
-                        rb.useGravity = false;
-                        rb.constraints = RigidbodyConstraints.FreezeAll;
+                        rb.useGravity = true;
                     }
-                    macroContainer.transform.SetParent(openPcDropZoneCenter, true);
-                    macroContainer.transform.SetPositionAndRotation(openPcDropZoneCenter.position, openPcDropZoneCenter.rotation);
+                    macroContainer.enabled = true;
                     macroContainer.gameObject.SetActive(true);
                 }
                 else
                 {
+                    _dockedInOpenPc = false;
                     macroContainer.gameObject.SetActive(false);
                 }
             }

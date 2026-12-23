@@ -10,7 +10,8 @@ namespace MicroRepair.VR
         BlownFuse = 1,
         BeaconFlag = 2,
         CollapsedWinch = 3,
-        SaboteurBot = 4
+        SaboteurBot = 4,
+        UnusedPsuPart = 5
     }
 
     public class VRDisposableItemTag : MonoBehaviour
@@ -52,6 +53,9 @@ namespace MicroRepair.VR
         private VRPomogator _pomogator;
         private VRTeleportBeaconFlag _beaconFlag;
         private VRRamWinch _ramWinch;
+        private VRSupplyDropManager _supplyDropManager;
+        private VRPsuStabilizerPuzzle _psuStabilizer;
+        private VRPsuComponentPart[] _psuParts = new VRPsuComponentPart[0];
         private VRFuseItem[] _fuses = new VRFuseItem[0];
         private float _nextSceneRefreshTime;
         private bool _allSceneRefsCached;
@@ -250,6 +254,12 @@ namespace MicroRepair.VR
                         VRSaboteurBot bot = go.GetComponent<VRSaboteurBot>();
                         return bot != null && bot.IsStunned && !bot.IsDisposed;
                     }
+                case DisposableCategory.UnusedPsuPart:
+                    {
+                        if (_psuStabilizer == null || !_psuStabilizer.IsSolved) return false;
+                        VRPsuComponentPart part = go.GetComponent<VRPsuComponentPart>();
+                        return part != null && part.SeatedSlot == null;
+                    }
                 default:
                     return false;
             }
@@ -325,7 +335,8 @@ namespace MicroRepair.VR
                 FixableCapacitor targetCap = mgr != null ? mgr.TargetCapacitor : _capStation.Capacitor;
                 bool capExtracted = targetCap != null &&
                     targetCap.State != CapacitorState.Dusty &&
-                    targetCap.State != CapacitorState.BrokenSoldered;
+                    targetCap.State != CapacitorState.BrokenSoldered &&
+                    targetCap.State != CapacitorState.BrokenLoose;
 
                 if (capExtracted && oldCapGo.activeInHierarchy && !IsMarkedDisposed(oldCapGo))
                 {
@@ -350,7 +361,7 @@ namespace MicroRepair.VR
                 }
 
                 // Saboteur bots are optional disposal targets and never block the repair cleanup checklist
-                if (tag.category == DisposableCategory.SaboteurBot)
+                if (tag.category == DisposableCategory.SaboteurBot || tag.category == DisposableCategory.UnusedPsuPart)
                 {
                     continue;
                 }
@@ -364,7 +375,8 @@ namespace MicroRepair.VR
                     FixableCapacitor targetCap = mgr != null ? mgr.TargetCapacitor : _capStation.Capacitor;
                     if (targetCap != null &&
                         (targetCap.State == CapacitorState.Dusty ||
-                         targetCap.State == CapacitorState.BrokenSoldered))
+                         targetCap.State == CapacitorState.BrokenSoldered ||
+                         targetCap.State == CapacitorState.BrokenLoose))
                     {
                         continue;
                     }
@@ -443,6 +455,36 @@ namespace MicroRepair.VR
                     }
                 }
             }
+
+            // 6. Giant Supply Capsule still inside PC
+            if (_supplyDropManager != null &&
+                _supplyDropManager.IsDelivered &&
+                _supplyDropManager.GiantContainer != null &&
+                _supplyDropManager.GiantContainer.gameObject.activeInHierarchy)
+            {
+                string capLabel = (mgr != null && mgr.IsSealedOrder)
+                    ? "капсула ЗИП (закрой замки)"
+                    : "капсула ЗИП (достань из ПК)";
+                AddRemaining(outList, _supplyDropManager.GiantContainer.gameObject, capLabel);
+            }
+
+            // 7. Unused PSU Stabilizer Parts (resistors & capacitors left over after puzzle solved)
+            if (_psuStabilizer != null && _psuStabilizer.IsSolved && _psuParts != null)
+            {
+                for (int i = 0; i < _psuParts.Length; i++)
+                {
+                    VRPsuComponentPart part = _psuParts[i];
+                    if (part == null || part.SeatedSlot != null) continue;
+                    GameObject partGo = part.gameObject;
+                    if (partGo.activeInHierarchy && !IsMarkedDisposed(partGo))
+                    {
+                        string partLabel = part.Kind == PsuPartKind.Resistor
+                            ? "лишний резистор БП"
+                            : "лишний конденсатор БП";
+                        AddRemaining(outList, partGo, partLabel);
+                    }
+                }
+            }
         }
 
         private void AddRemaining(List<RemainingEntry> outList, GameObject go, string label)
@@ -477,24 +519,33 @@ namespace MicroRepair.VR
         private void RefreshSceneRefs()
         {
             _nextSceneRefreshTime = Time.unscaledTime + 1.5f;
-            if (_capStation == null) _capStation = FindFirstObjectByType<VRCapacitorRepairStation>();
-            if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>();
-            if (_beaconFlag == null) _beaconFlag = FindFirstObjectByType<VRTeleportBeaconFlag>();
-            if (_ramWinch == null) _ramWinch = FindFirstObjectByType<VRRamWinch>();
+            if (_capStation == null) _capStation = FindFirstObjectByType<VRCapacitorRepairStation>(FindObjectsInactive.Include);
+            if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>(FindObjectsInactive.Include);
+            if (_beaconFlag == null) _beaconFlag = FindFirstObjectByType<VRTeleportBeaconFlag>(FindObjectsInactive.Include);
+            if (_ramWinch == null) _ramWinch = FindFirstObjectByType<VRRamWinch>(FindObjectsInactive.Include);
+            if (_supplyDropManager == null) _supplyDropManager = FindFirstObjectByType<VRSupplyDropManager>(FindObjectsInactive.Include);
+            if (_psuStabilizer == null) _psuStabilizer = FindFirstObjectByType<VRPsuStabilizerPuzzle>(FindObjectsInactive.Include);
             if (_fuses == null || _fuses.Length == 0)
             {
                 _fuses = FindObjectsByType<VRFuseItem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             }
+            if (_psuParts == null || _psuParts.Length == 0)
+            {
+                _psuParts = FindObjectsByType<VRPsuComponentPart>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            }
             _allSceneRefsCached = _capStation != null && _pomogator != null && _beaconFlag != null
-                && _ramWinch != null && _fuses != null && _fuses.Length > 0;
+                && _ramWinch != null && _supplyDropManager != null && _psuStabilizer != null
+                && _fuses != null && _fuses.Length > 0 && _psuParts != null && _psuParts.Length > 0;
         }
 
         private void RefreshSceneRefsIfMissing()
         {
-            if (_capStation == null) _capStation = FindFirstObjectByType<VRCapacitorRepairStation>();
-            if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>();
-            if (_beaconFlag == null) _beaconFlag = FindFirstObjectByType<VRTeleportBeaconFlag>();
-            if (_ramWinch == null) _ramWinch = FindFirstObjectByType<VRRamWinch>();
+            if (_capStation == null) _capStation = FindFirstObjectByType<VRCapacitorRepairStation>(FindObjectsInactive.Include);
+            if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>(FindObjectsInactive.Include);
+            if (_beaconFlag == null) _beaconFlag = FindFirstObjectByType<VRTeleportBeaconFlag>(FindObjectsInactive.Include);
+            if (_ramWinch == null) _ramWinch = FindFirstObjectByType<VRRamWinch>(FindObjectsInactive.Include);
+            if (_supplyDropManager == null) _supplyDropManager = FindFirstObjectByType<VRSupplyDropManager>(FindObjectsInactive.Include);
+            if (_psuStabilizer == null) _psuStabilizer = FindFirstObjectByType<VRPsuStabilizerPuzzle>(FindObjectsInactive.Include);
         }
 
         private void UpdateHighlightRings()

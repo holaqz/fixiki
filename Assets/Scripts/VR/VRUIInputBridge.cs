@@ -25,6 +25,13 @@ namespace MicroRepair.VR
         private static readonly List<Canvas> _registeredCanvases = new List<Canvas>();
         private static VRUIInputBridge _activeInstance;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _registeredCanvases.Clear();
+            _activeInstance = null;
+        }
+
         private VRUISystem _vrUiSystem;
         private UIPointer _rightPointer;
         private UIPointer _leftPointer;
@@ -63,7 +70,13 @@ namespace MicroRepair.VR
             }
             if (Application.isPlaying)
             {
-                var vrUi = FindFirstObjectByType<VRUISystem>();
+                if (_activeInstance != null && !_activeInstance._pointersBound)
+                {
+                    _activeInstance.BindPointersAndCanvases();
+                }
+                var vrUi = _activeInstance != null && _activeInstance._vrUiSystem != null
+                    ? _activeInstance._vrUiSystem
+                    : FindFirstObjectByType<VRUISystem>();
                 if (vrUi != null)
                 {
                     vrUi.AddCanvas(canvas);
@@ -80,17 +93,40 @@ namespace MicroRepair.VR
         private void Awake()
         {
             _activeInstance = this;
-
-            // Disable conflicting InputSystemUIInputModule so BNG VRUISystem owns EventSystem input
-            var ism = GetComponent<InputSystemUIInputModule>();
-            if (ism != null && ism.enabled)
-            {
-                ism.enabled = false;
-            }
+            DisableConflictingEventSystems();
 
             _vrUiSystem = GetComponent<VRUISystem>();
             _isHubScene = alwaysShowRightPointer || FindFirstObjectByType<VRHubController>() != null;
             _registeredCanvases.RemoveAll(c => c == null);
+        }
+
+        private void DisableConflictingEventSystems()
+        {
+            var allModules = FindObjectsByType<InputSystemUIInputModule>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < allModules.Length; i++)
+            {
+                if (allModules[i] != null && allModules[i].enabled)
+                {
+                    allModules[i].enabled = false;
+                }
+            }
+
+            var allEventSystems = FindObjectsByType<EventSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < allEventSystems.Length; i++)
+            {
+                EventSystem es = allEventSystems[i];
+                if (es != null && es.gameObject != gameObject)
+                {
+                    es.enabled = false;
+                    es.gameObject.SetActive(false);
+                }
+            }
+
+            EventSystem ownEs = GetComponent<EventSystem>();
+            if (ownEs != null && (EventSystem.current == null || EventSystem.current.gameObject != gameObject))
+            {
+                EventSystem.current = ownEs;
+            }
         }
 
         private void OnDestroy()
@@ -103,6 +139,7 @@ namespace MicroRepair.VR
 
         private void Start()
         {
+            DisableConflictingEventSystems();
             if (!_isHubScene && (alwaysShowRightPointer || FindFirstObjectByType<VRHubController>() != null))
             {
                 _isHubScene = true;

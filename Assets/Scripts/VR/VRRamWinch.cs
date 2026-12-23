@@ -60,7 +60,11 @@ namespace MicroRepair.VR
         private float _lastWarnTime = -10f;
         private bool _hasPrevHandAngle;
         private float _prevHandAngle;
+        private Grabber _proximityCrankGrabber;
+        private readonly System.Collections.Generic.List<Grabber> _allGrabbers = new System.Collections.Generic.List<Grabber>();
+        private float _nextGrabberScanTime;
         private VRTeleportBeaconFlag _beaconFlag;
+        private VRPomogator _pomogator;
         private Grabbable _collapsedWinchPack;
         private Material _packMat;
         private Material _handleMat;
@@ -88,7 +92,35 @@ namespace MicroRepair.VR
         private void Start()
         {
             if (cableRenderer != null) cableRenderer.enabled = false;
+            if (progressLabel != null)
+            {
+                Canvas c = progressLabel.GetComponentInParent<Canvas>();
+                if (c != null) c.gameObject.SetActive(false);
+            }
+            EnsureCrankGrabbableSetup();
             RefreshVisuals();
+        }
+
+        private void EnsureCrankGrabbableSetup()
+        {
+            if (crankGrabbable == null) return;
+            crankGrabbable.GrabButton = GrabButton.Grip;
+            crankGrabbable.Grabtype = HoldType.HoldDown;
+            crankGrabbable.GrabPhysics = GrabPhysics.None;
+            crankGrabbable.GrabMechanic = GrabType.Precise;
+            crankGrabbable.RemoteGrabbable = true;
+            crankGrabbable.RemoteGrabDistance = 1.2f;
+            crankGrabbable.ParentToHands = false;
+            crankGrabbable.ParentHandModel = false;
+            crankGrabbable.CanBeSnappedToSnapZone = false;
+            int grabLayer = LayerMask.NameToLayer("Grabbable");
+            if (grabLayer >= 0) crankGrabbable.gameObject.layer = grabLayer;
+            var cap = crankGrabbable.GetComponent<CapsuleCollider>();
+            if (cap != null)
+            {
+                cap.radius = 1.8f;
+                cap.height = 4.2f;
+            }
         }
 
         private void Update()
@@ -112,7 +144,7 @@ namespace MicroRepair.VR
                         _handleMat.SetColor(HandleEmissionColorId, new Color(0.18f, 0.88f, 1.0f) * pulse);
                     }
                 }
-                bool vrGrab = crankGrabbable != null && crankGrabbable.BeingHeld;
+                bool vrGrab = (crankGrabbable != null && crankGrabbable.BeingHeld) || GetActiveCrankGrabber() != null;
                 bool pcPress = CanOperateFromPc() && WasEKeyPressedThisFrame();
                 if (vrGrab || pcPress)
                 {
@@ -126,10 +158,11 @@ namespace MicroRepair.VR
                 return;
             }
 
-            ControllerHand hand = VRHaptics.GetHoldingHand(crankGrabbable);
+            Grabber activeGrabber = GetActiveCrankGrabber();
+            ControllerHand hand = activeGrabber != null ? activeGrabber.HandSide : VRHaptics.GetHoldingHand(crankGrabbable);
             if (_phase == WinchPhase.Hoisting)
             {
-                float delta = ReadHoistInput();
+                float delta = ReadHoistInput(activeGrabber);
                 if (delta > 0f)
                 {
                     AdvanceHoistInternal(delta, hand);
@@ -137,7 +170,7 @@ namespace MicroRepair.VR
             }
             else if (_phase == WinchPhase.Lowering)
             {
-                float delta = ReadLowerInput();
+                float delta = ReadLowerInput(activeGrabber);
                 if (delta > 0f)
                 {
                     AdvanceLowerInternal(delta, hand);
@@ -247,21 +280,79 @@ namespace MicroRepair.VR
             return _phase == WinchPhase.Completed;
         }
 
-        private float ReadHoistInput()
+        private Grabber GetActiveCrankGrabber()
+        {
+            if (crankGrabbable != null && crankGrabbable.BeingHeld)
+            {
+                _proximityCrankGrabber = null;
+                return crankGrabbable.GetPrimaryGrabber();
+            }
+
+            if (Time.unscaledTime >= _nextGrabberScanTime && _allGrabbers.Count < 2)
+            {
+                _nextGrabberScanTime = Time.unscaledTime + 1.5f;
+                _allGrabbers.Clear();
+                var found = FindObjectsByType<Grabber>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                for (int i = 0; i < found.Length; i++)
+                {
+                    if (found[i] != null) _allGrabbers.Add(found[i]);
+                }
+            }
+
+            if (crankGrabbable == null || InputBridge.Instance == null)
+            {
+                _proximityCrankGrabber = null;
+                return null;
+            }
+
+            if (_proximityCrankGrabber != null)
+            {
+                bool stillHeld = _proximityCrankGrabber.gameObject.activeInHierarchy &&
+                                 !_proximityCrankGrabber.HoldingItem &&
+                                 IsHandGripOrTriggerHeld(_proximityCrankGrabber.HandSide) &&
+                                 Vector3.Distance(_proximityCrankGrabber.transform.position, crankGrabbable.transform.position) <= 0.65f;
+                if (!stillHeld) _proximityCrankGrabber = null;
+                else return _proximityCrankGrabber;
+            }
+
+            for (int i = 0; i < _allGrabbers.Count; i++)
+            {
+                Grabber g = _allGrabbers[i];
+                if (g == null || !g.gameObject.activeInHierarchy || g.HoldingItem) continue;
+                if (!IsHandGripOrTriggerHeld(g.HandSide)) continue;
+                if (Vector3.Distance(g.transform.position, crankGrabbable.transform.position) <= 0.36f)
+                {
+                    _proximityCrankGrabber = g;
+                    _hasPrevHandAngle = false;
+                    return g;
+                }
+            }
+            return null;
+        }
+
+        private static bool IsHandGripOrTriggerHeld(ControllerHand hand)
+        {
+            if (InputBridge.Instance == null) return false;
+            if (hand == ControllerHand.Right) return InputBridge.Instance.RightGrip > 0.35f || InputBridge.Instance.RightTrigger > 0.35f;
+            if (hand == ControllerHand.Left) return InputBridge.Instance.LeftGrip > 0.35f || InputBridge.Instance.LeftTrigger > 0.35f;
+            return false;
+        }
+
+        private float ReadHoistInput(Grabber activeGrabber)
         {
             float delta = 0f;
 
-            if (crankGrabbable != null && crankGrabbable.BeingHeld)
+            if (activeGrabber != null)
             {
-                float dAng = ReadVrCrankAngleDelta();
+                float dAng = ReadVrCrankAngleDelta(activeGrabber);
                 if (dAng > 0.01f)
                 {
-                    delta += dAng / 2880f; // 8 full turns forward
+                    delta += dAng / 1440f; // 4 full turns forward
                 }
 
                 if (InputBridge.Instance != null)
                 {
-                    var hand = VRHaptics.GetHoldingHand(crankGrabbable);
+                    var hand = activeGrabber.HandSide;
                     bool trig = (hand == ControllerHand.Right && InputBridge.Instance.RightTrigger > 0.2f)
                              || (hand == ControllerHand.Left && InputBridge.Instance.LeftTrigger > 0.2f);
                     if (trig)
@@ -292,21 +383,21 @@ namespace MicroRepair.VR
             return delta;
         }
 
-        private float ReadLowerInput()
+        private float ReadLowerInput(Grabber activeGrabber)
         {
             float delta = 0f;
 
-            if (crankGrabbable != null && crankGrabbable.BeingHeld)
+            if (activeGrabber != null)
             {
-                float dAng = ReadVrCrankAngleDelta();
+                float dAng = ReadVrCrankAngleDelta(activeGrabber);
                 if (dAng < -0.01f)
                 {
-                    delta += Mathf.Abs(dAng) / 1080f; // 3 full turns in reverse
+                    delta += Mathf.Abs(dAng) / 720f; // 2 full turns in reverse
                 }
 
                 if (InputBridge.Instance != null)
                 {
-                    var hand = VRHaptics.GetHoldingHand(crankGrabbable);
+                    var hand = activeGrabber.HandSide;
                     bool unwindBtn = (hand == ControllerHand.Right && InputBridge.Instance.AButton)
                                   || (hand == ControllerHand.Left && InputBridge.Instance.XButton);
                     if (unwindBtn)
@@ -337,13 +428,14 @@ namespace MicroRepair.VR
             return delta;
         }
 
-        private float ReadVrCrankAngleDelta()
+        private float ReadVrCrankAngleDelta(Grabber activeGrabber)
         {
-            Grabber primary = crankGrabbable.GetPrimaryGrabber();
-            if (primary == null || crankPivot == null) return 0f;
+            if (activeGrabber == null || crankPivot == null) return 0f;
 
-            Vector3 localPos = crankPivot.InverseTransformPoint(primary.transform.position);
-            float ang = Mathf.Atan2(localPos.y, localPos.z) * Mathf.Rad2Deg;
+            // Measure hand angle in the STATIONARY winch frame (crankPivot.parent), NOT inside rotating crankPivot!
+            Transform frame = crankPivot.parent != null ? crankPivot.parent : transform;
+            Vector3 rel = frame.InverseTransformPoint(activeGrabber.transform.position) - crankPivot.localPosition;
+            float ang = Mathf.Atan2(rel.z, rel.y) * Mathf.Rad2Deg;
             float dAng = 0f;
             if (_hasPrevHandAngle)
             {
@@ -378,7 +470,7 @@ namespace MicroRepair.VR
 
             if (applied > 0.0001f)
             {
-                float spinDeg = applied * 2880f;
+                float spinDeg = applied * 1440f;
                 if (crankPivot != null) crankPivot.Rotate(Vector3.right, spinDeg, Space.Self);
                 if (drumVisual != null) drumVisual.Rotate(Vector3.right, spinDeg, Space.Self);
 
@@ -418,10 +510,14 @@ namespace MicroRepair.VR
             if (dustBlocked && next > blockedDustCap)
             {
                 next = blockedDustCap;
-                if (Time.unscaledTime - _lastWarnTime > 1.5f)
+                if (Time.unscaledTime - _lastWarnTime > 3.2f)
                 {
                     _lastWarnTime = Time.unscaledTime;
-                    ProceduralAudio.Instance.PlayClick();
+                    if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>(FindObjectsInactive.Include);
+                    Vector3 dustPos = ramLatchDustTask != null ? ramLatchDustTask.transform.position : transform.position;
+                    _pomogator?.ShowDiagnosticReading("! ПЫЛЬ !\nВ СЛОТЕ", new Color(1.0f, 0.56f, 0.14f), 3.2f, dustPos);
+                    if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayErrorBuzz();
+                    VRHaptics.PulseBoth(0.45f, 0.35f, 0.08f);
                     PCRepairGameManager.Instance?.NotifyRepairProgress(
                         "Слот ОЗУ заедает: убери пыль под защёлкой!", true);
                 }
@@ -432,7 +528,7 @@ namespace MicroRepair.VR
 
             if (applied > 0.0001f)
             {
-                float spinDeg = -applied * 1080f;
+                float spinDeg = -applied * 720f;
                 if (crankPivot != null) crankPivot.Rotate(Vector3.right, spinDeg, Space.Self);
                 if (drumVisual != null) drumVisual.Rotate(Vector3.right, spinDeg, Space.Self);
 
@@ -516,6 +612,7 @@ namespace MicroRepair.VR
             RefreshVisuals();
             ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.85f, 0.7f, 0.16f);
+            PCRepairGameManager.Instance?.NotifyRepairProgress("ОЗУ в слоте! Схвати рукоять лебёдки, чтобы свернуть её");
         }
 
         public bool ForceDismantleForTest()
@@ -608,7 +705,7 @@ namespace MicroRepair.VR
 
             ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.6f, 0.5f, 0.10f);
-            mgr?.NotifyRepairProgress("Лебёдка свёрнута — отправь в обратный телепорт!");
+            mgr?.NotifyRepairProgress("Лебёдка свёрнута — положи в капсулу ЗИП и закрой дверь!");
         }
 
         private void OnDestroy()
@@ -662,7 +759,7 @@ namespace MicroRepair.VR
 
         private void RefreshVisuals()
         {
-            if (progressLabel != null)
+            if (progressLabel != null && progressLabel.gameObject.activeInHierarchy)
             {
                 switch (_phase)
                 {
@@ -676,6 +773,7 @@ namespace MicroRepair.VR
                         break;
                     case WinchPhase.Lowering:
                         progressLabel.text = $"ОПУСТИ В СЛОТ\n{Mathf.RoundToInt(_lowerProgress * 100f)}% [Q / Колёсико ↓]";
+                        progressLabel.color = Color.white;
                         break;
                     default:
                         progressLabel.text = "ЛЕБЁДКА ОЗУ\n(Ждёт ОЗУ)";

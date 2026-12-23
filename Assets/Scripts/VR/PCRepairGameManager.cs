@@ -78,7 +78,7 @@ namespace MicroRepair.VR
             (upperAuxPowerTask != null && upperAuxPowerTask.gameObject.activeInHierarchy);
         public bool IsPsuFuseRepaired => psuQuestManager == null || psuQuestManager.IsFuseRepaired;
         public bool IsPsuCircuitStabilized => psuQuestManager == null || psuQuestManager.IsCircuitSolved;
-        public bool IsSupplyDelivered => supplyDropManager == null || supplyDropManager.IsDelivered;
+        public bool IsSupplyDelivered => supplyDropManager == null || supplyDropManager.HasBeenDelivered;
         public bool IsCableTaped => frayedCableTask == null || frayedCableTask.IsRepaired;
         public bool IsCaseCleanedOut => cleanupManager == null || cleanupManager.IsAllClean;
         public bool CriticalRepairsComplete =>
@@ -514,6 +514,13 @@ namespace MicroRepair.VR
 
         public bool TryTriggerStartTest(out string message)
         {
+            if (isSystemRunning)
+            {
+                message = "Система уже запущена ✓";
+                LastFeedbackMessage = message;
+                return true;
+            }
+
             if (isPowerCut)
             {
                 message = "Питание БП отключено";

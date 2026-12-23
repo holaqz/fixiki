@@ -24,6 +24,7 @@ namespace MicroRepair.VR
         public const string RepairSceneName = "SampleScene";
 
         private const string PrefMasterVolume = "Fixiki_MasterVolume";
+        private const string PrefPomogatorDistance = "Fixiki_PomogatorDistance";
         private const string PrefTurnMode = "Fixiki_TurnMode";
         private const string PrefSnapAngle = "Fixiki_SnapAngle";
         private const string PrefLocomotionMode = "Fixiki_LocomotionMode";
@@ -33,6 +34,10 @@ namespace MicroRepair.VR
         private const string PrefBestScore = "Fixiki_BestScore";
         private const string PrefBestRank = "Fixiki_BestRank";
         private const string PrefTotalTransistors = "Fixiki_TotalTransistors";
+
+        public const float MinPomogatorDistance = 0.35f;
+        public const float MaxPomogatorDistance = 1.10f;
+        public const float DefaultPomogatorDistance = 0.55f;
 
         private static VRGameSession _instance;
         public static bool HasInstance => _instance != null;
@@ -63,6 +68,7 @@ namespace MicroRepair.VR
         [SerializeField] private bool hasExplicitOrderSelection;
 
         private float _masterVolume = 0.85f;
+        private float _pomogatorDistance = DefaultPomogatorDistance;
         private RotationMechanic _turnMode = RotationMechanic.Snap;
         private float _snapAngle = 45f;
         private LocomotionType _locomotionMode = LocomotionType.SmoothLocomotion;
@@ -84,6 +90,7 @@ namespace MicroRepair.VR
         public bool IsLoadingScene => _isLoadingScene;
 
         public float MasterVolume => _masterVolume;
+        public float PomogatorDistance => _pomogatorDistance;
         public RotationMechanic TurnMode => _turnMode;
         public float SnapAngle => _snapAngle;
         public LocomotionType LocomotionMode => _locomotionMode;
@@ -221,6 +228,24 @@ namespace MicroRepair.VR
             OnSettingsChanged?.Invoke();
         }
 
+        public void SetPomogatorDistance(float distanceMeters, bool saveImmediately = true)
+        {
+            _pomogatorDistance = Mathf.Clamp(distanceMeters, MinPomogatorDistance, MaxPomogatorDistance);
+            PlayerPrefs.SetFloat(PrefPomogatorDistance, _pomogatorDistance);
+            if (saveImmediately)
+            {
+                _prefsDirty = false;
+                PlayerPrefs.Save();
+            }
+            else
+            {
+                _prefsDirty = true;
+                _prefsSaveAt = Time.unscaledTime + 0.5f;
+            }
+            ApplyPomogatorDistance();
+            OnSettingsChanged?.Invoke();
+        }
+
         public void SetTurnMode(RotationMechanic mode)
         {
             _turnMode = mode;
@@ -268,6 +293,7 @@ namespace MicroRepair.VR
         public void ApplySettingsToActiveScene()
         {
             ApplyMasterVolume();
+            ApplyPomogatorDistance();
 
             var rotation = FindFirstObjectByType<PlayerRotation>(FindObjectsInactive.Include);
             if (rotation != null)
@@ -285,7 +311,7 @@ namespace MicroRepair.VR
                 {
                     loco.locomotionToggleInput.Clear();
                 }
-                if (loco.LocomotionToggleAction != null)
+                if (loco.LocomotionToggleAction != null && loco.LocomotionToggleAction.action != null)
                 {
                     loco.LocomotionToggleAction.action.performed -= loco.OnLocomotionToggle;
                     loco.LocomotionToggleAction = null;
@@ -412,9 +438,19 @@ namespace MicroRepair.VR
             AudioListener.volume = _masterVolume;
         }
 
+        private void ApplyPomogatorDistance()
+        {
+            var pomogator = FindFirstObjectByType<VRPomogator>(FindObjectsInactive.Include);
+            if (pomogator != null)
+            {
+                pomogator.SetFaceDistance(_pomogatorDistance);
+            }
+        }
+
         private void LoadPrefs()
         {
             _masterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefMasterVolume, 0.85f));
+            _pomogatorDistance = Mathf.Clamp(PlayerPrefs.GetFloat(PrefPomogatorDistance, DefaultPomogatorDistance), MinPomogatorDistance, MaxPomogatorDistance);
             _turnMode = (RotationMechanic)PlayerPrefs.GetInt(PrefTurnMode, (int)RotationMechanic.Snap);
             _snapAngle = Mathf.Clamp(PlayerPrefs.GetFloat(PrefSnapAngle, 45f), 15f, 90f);
             _locomotionMode = LocomotionType.SmoothLocomotion;

@@ -55,76 +55,87 @@ namespace MicroRepair.VR
             _nodes.Clear();
             int mask = WalkableMask;
 
-            // --- FLOOR 0: SOUTH ZONE (always open) ---
-            int sW1 = AddNode(new Vector3(-16.0f, 0.05f, -19.5f), 0, false, false, false, mask);
-            int sW2 = AddNode(new Vector3(-10.5f, 0.05f, -14.0f), 0, false, false, false, mask);
-            int sC1 = AddNode(new Vector3(-5.5f, 0.05f, -18.5f), 0, false, false, false, mask);
-            int sC2 = AddNode(new Vector3(-1.5f, 0.05f, -12.5f), 0, false, false, false, mask);
-            int sE1 = AddNode(new Vector3(5.5f, 0.05f, -17.5f), 0, false, false, false, mask);
-            int sE2 = AddNode(new Vector3(11.8f, 0.05f, -12.5f), 0, false, false, false, mask);
-            int sGate = AddNode(new Vector3(12.6f, 0.05f, -6.8f), 0, false, false, false, mask);
+            // --- FLOOR 0: SOUTH ZONE (always open; strictly clear of ICs, Expansion, Storage, Southbridge & Supply Capsule) ---
+            int sW0 = AddNode(new Vector3(-18.6f, 0.05f, -24.2f), 0, false, false, false, mask);
+            int sW1 = AddNode(new Vector3(-18.6f, 0.05f, -19.5f), 0, false, false, false, mask);
+            int sW2 = AddNode(new Vector3(-18.6f, 0.05f, -12.0f), 0, false, false, false, mask);
+            int wMid = AddNode(new Vector3(-18.6f, 0.05f, -2.0f), 0, false, false, false, mask);
+            int sS0 = AddNode(new Vector3(-12.5f, 0.05f, -24.2f), 0, false, false, false, mask);
+            int sSMid = AddNode(new Vector3(-1.2f, 0.05f, -24.2f), 0, false, false, false, mask);
+            int sC1 = AddNode(new Vector3(-1.2f, 0.05f, -21.0f), 0, false, false, false, mask);
+            int sC2 = AddNode(new Vector3(1.8f, 0.05f, -21.5f), 0, false, false, false, mask);
+            int sS1 = AddNode(new Vector3(2.8f, 0.05f, -24.2f), 0, false, false, false, mask);
+            int sS2 = AddNode(new Vector3(18.5f, 0.05f, -24.2f), 0, false, false, false, mask);
+            int sE1 = AddNode(new Vector3(18.5f, 0.05f, -17.5f), 0, false, false, false, mask);
+            int sE2 = AddNode(new Vector3(18.5f, 0.05f, -13.2f), 0, false, false, false, mask);
 
+            Connect(sW0, sW1);
+            Connect(sW0, sS0);
             Connect(sW1, sW2);
-            Connect(sW1, sC1);
-            Connect(sW2, sC2);
+            Connect(sW2, wMid);
+            Connect(sSMid, sC1);
+            Connect(sSMid, sS1);
             Connect(sC1, sC2);
-            Connect(sC1, sE1);
-            Connect(sC2, sE2);
+            Connect(sC2, sS1);
+            Connect(sS1, sS2);
+            Connect(sS2, sE1);
             Connect(sE1, sE2);
-            Connect(sE2, sGate);
 
             // --- FLOOR 0: PSU DOOR BRIDGE + PSU ROOM (requires PSU door open) ---
-            int psuOutside = AddNode(new Vector3(-9.5f, 0.05f, -24.0f), 0, false, false, false, mask);
+            int psuOutside = AddNode(new Vector3(-9.5f, 0.05f, -24.2f), 0, false, false, false, mask);
             int psuDoor = AddNode(new Vector3(-9.5f, 0.08f, -26.8f), 0, false, true, true, mask);
             int psuEast1 = AddNode(new Vector3(-9.2f, 0.08f, -30.5f), 0, false, true, true, mask);
             int psuEast2 = AddNode(new Vector3(-9.6f, 0.08f, -34.8f), 0, false, true, true, mask);
             int psuFuse = AddNode(new Vector3(-12.5f, 0.08f, -35.6f), 0, false, true, true, mask);
-            int psuWest2 = AddNode(new Vector3(-17.4f, 0.08f, -34.5f), 0, false, true, true, mask);
-            int psuWest1 = AddNode(new Vector3(-17.4f, 0.08f, -30.2f), 0, false, true, true, mask);
-            int psuNorthW = AddNode(new Vector3(-13.8f, 0.08f, -27.2f), 0, false, true, true, mask);
+            int psuWest2 = AddNode(new Vector3(-15.5f, 0.08f, -35.0f), 0, false, true, true, mask);
+            int psuNorthW = AddNode(new Vector3(-13.2f, 0.08f, -27.6f), 0, false, true, true, mask);
 
-            Connect(sW1, psuOutside);
-            Connect(sC1, psuOutside);
+            Connect(sS0, psuOutside);
+            Connect(psuOutside, sSMid);
             Connect(psuOutside, psuDoor);
             Connect(psuDoor, psuEast1);
             Connect(psuDoor, psuNorthW);
             Connect(psuEast1, psuEast2);
             Connect(psuEast2, psuFuse);
             Connect(psuFuse, psuWest2);
-            Connect(psuWest2, psuWest1);
-            Connect(psuWest1, psuNorthW);
 
             // --- FLOOR 0: UNDER-GPU BRIDGE + NORTH / MOTHERBOARD (requires cobweb barrier cleared) ---
-            int nGate = AddNode(new Vector3(12.6f, 0.05f, -1.8f), 0, true, false, false, mask);
-            int nEast = AddNode(new Vector3(10.8f, 0.05f, 0.9f), 0, true, false, false, mask);
-            int nMidE = AddNode(new Vector3(4.2f, 0.05f, 0.4f), 0, true, false, false, mask);
-            int nMidW = AddNode(new Vector3(-3.8f, 0.05f, 0.4f), 0, true, false, false, mask);
-            int nCap = AddNode(new Vector3(-10.0f, 0.05f, 2.2f), 0, true, false, false, mask);
-            int nCable = AddNode(new Vector3(-13.4f, 0.05f, 1.5f), 0, true, false, false, mask);
-            int nSpare = AddNode(new Vector3(-14.2f, 0.05f, 6.2f), 0, true, false, false, mask);
-            int nNorthW = AddNode(new Vector3(-11.5f, 0.05f, 12.8f), 0, true, false, false, mask);
-            int nNorthC = AddNode(new Vector3(2.8f, 0.05f, 12.8f), 0, true, false, false, mask);
-            int nNorthE = AddNode(new Vector3(14.0f, 0.05f, 9.2f), 0, true, false, false, mask);
+            int nWestGate = AddNode(new Vector3(-18.6f, 0.05f, 2.0f), 0, true, false, false, mask);
+            int nGate = AddNode(new Vector3(13.6f, 0.05f, -1.8f), 0, true, false, false, mask);
+            int nEast = AddNode(new Vector3(5.2f, 0.05f, 0.6f), 0, true, false, false, mask);
+            int nMidE = AddNode(new Vector3(3.8f, 0.05f, 0.6f), 0, true, false, false, mask);
+            int nMidGap = AddNode(new Vector3(1.2f, 0.05f, 0.4f), 0, true, false, false, mask);
+            int nNbS = AddNode(new Vector3(-2.5f, 0.05f, 0.4f), 0, true, false, false, mask);
+            int nNbW = AddNode(new Vector3(-7.2f, 0.05f, 0.4f), 0, true, false, false, mask);
+            int nMidW = AddNode(new Vector3(-7.2f, 0.05f, 2.2f), 0, true, false, false, mask);
+            int nCap = AddNode(new Vector3(-9.8f, 0.05f, 2.2f), 0, true, false, false, mask);
+            int nCable = AddNode(new Vector3(-12.8f, 0.05f, 0.9f), 0, true, false, false, mask);
+            int nSpare = AddNode(new Vector3(-15.5f, 0.05f, 5.2f), 0, true, false, false, mask);
+            int nNorthW = AddNode(new Vector3(-15.5f, 0.05f, 12.8f), 0, true, false, false, mask);
+            int nNorthC = AddNode(new Vector3(3.6f, 0.05f, 12.8f), 0, true, false, false, mask);
+            int nNorthC2 = AddNode(new Vector3(5.2f, 0.05f, 12.8f), 0, true, false, false, mask);
 
-            Connect(sGate, nGate);
+            Connect(wMid, nWestGate);
+            Connect(nWestGate, nCable);
             Connect(nGate, nEast);
             Connect(nEast, nMidE);
-            Connect(nMidE, nMidW);
+            Connect(nMidE, nMidGap);
+            Connect(nMidE, nNorthC);
+            Connect(nEast, nNorthC2);
+            Connect(nNorthC, nNorthC2);
             Connect(nMidW, nCap);
             Connect(nCap, nCable);
             Connect(nCable, nSpare);
-            Connect(nCap, nSpare);
             Connect(nSpare, nNorthW);
-            Connect(nNorthW, nNorthC);
-            Connect(nNorthC, nMidE);
-            Connect(nEast, nNorthE);
-            Connect(nNorthE, nNorthC);
+            Connect(nMidGap, nNbS);
+            Connect(nNbS, nNbW);
+            Connect(nNbW, nMidW);
 
             // --- FLOOR 1: GPU BALCONY (strictly inside GPU_Balcony_Walkway X[-19.875..+8.625], Z[-6.375..-0.875]) ---
             int b1 = AddNode(new Vector3(3.8f, 9.89f, -3.8f), 1, false, false, false, mask);
             int b2 = AddNode(new Vector3(7.2f, 9.89f, -3.8f), 1, false, false, false, mask);
-            int b3 = AddNode(new Vector3(7.2f, 9.89f, -1.6f), 1, false, false, false, mask);
-            int b4 = AddNode(new Vector3(3.8f, 9.89f, -1.6f), 1, false, false, false, mask);
+            int b3 = AddNode(new Vector3(7.2f, 9.89f, -2.4f), 1, false, false, false, mask);
+            int b4 = AddNode(new Vector3(3.8f, 9.89f, -2.4f), 1, false, false, false, mask);
             Connect(b1, b2);
             Connect(b2, b3);
             Connect(b3, b4);

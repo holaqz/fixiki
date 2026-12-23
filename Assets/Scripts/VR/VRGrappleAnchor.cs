@@ -44,5 +44,24 @@ namespace MicroRepair.VR
                 ringRenderer.material.SetColor("_EmissionColor", c * (highlighted ? 2.6f : 1.0f));
             }
         }
+
+        public void SetLatchedVisual(bool latched)
+        {
+            if (ringRenderer == null || ringRenderer.material == null) return;
+            if (latched)
+            {
+                Color c = new Color(1.0f, 0.85f, 0.25f);
+                ringRenderer.material.color = c;
+                ringRenderer.material.EnableKeyword("_EMISSION");
+                ringRenderer.material.SetColor("_EmissionColor", c * 3.8f);
+            }
+            else
+            {
+                Color c = _isHighlighted ? new Color(0.2f, 1.0f, 0.45f) : new Color(0.15f, 0.78f, 1.0f);
+                ringRenderer.material.color = c;
+                ringRenderer.material.EnableKeyword("_EMISSION");
+                ringRenderer.material.SetColor("_EmissionColor", c * (_isHighlighted ? 2.6f : 1.0f));
+            }
+        }
     }
 }

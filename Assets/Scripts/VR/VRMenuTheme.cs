@@ -182,7 +182,7 @@ namespace MicroRepair.VR
         {
             get
             {
-                if (_roundedSprite == null)
+                if (_roundedSprite == null || _roundedSprite.texture == null)
                 {
                     _roundedSprite = CreateRoundedRectSprite(64, 12f, 0f, false);
                 }
@@ -194,7 +194,7 @@ namespace MicroRepair.VR
         {
             get
             {
-                if (_roundedBorderSprite == null)
+                if (_roundedBorderSprite == null || _roundedBorderSprite.texture == null)
                 {
                     _roundedBorderSprite = CreateRoundedRectSprite(64, 12f, 2.5f, true);
                 }
@@ -208,7 +208,8 @@ namespace MicroRepair.VR
             {
                 name = outlineOnly ? "VRUI_RoundedOutline" : "VRUI_RoundedFill",
                 wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontUnloadUnusedAsset
             };
 
             var pixels = new Color32[size * size];
@@ -290,7 +291,8 @@ namespace MicroRepair.VR
             Vector2 size,
             Color fillColor,
             Color? borderColor = null,
-            Vector2? anchor = null)
+            Vector2? anchor = null,
+            bool blockRaycasts = false)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -306,7 +308,7 @@ namespace MicroRepair.VR
             img.sprite = RoundedSprite;
             img.type = Image.Type.Sliced;
             img.color = fillColor;
-            img.raycastTarget = false;
+            img.raycastTarget = blockRaycasts;
 
             if (borderColor.HasValue)
             {
@@ -438,14 +440,14 @@ namespace MicroRepair.VR
         public static Action BuildSettingsSection(Transform parent, float contentWidth, float topY)
         {
             var session = VRGameSession.Instance;
-            float rowH = 62f;
-            float gap = 24f;
+            float rowH = 52f;
+            float gap = 16f;
             float y = topY;
 
             // Volume slider + -/+ buttons
-            Text volLabel = CreateText(parent, "Vol_Label", "Громкость", new Vector2(-contentWidth * 0.25f, y), new Vector2(contentWidth * 0.45f, 32f), 22, TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Text volVal = CreateText(parent, "Vol_Value", $"{Mathf.RoundToInt(session.MasterVolume * 100f)}%", new Vector2(contentWidth * 0.35f, y), new Vector2(120f, 32f), 22, AccentCyan, TextAnchor.MiddleRight, FontStyle.Bold);
-            y -= 42f;
+            CreateText(parent, "Vol_Label", "Громкость", new Vector2(-contentWidth * 0.25f, y), new Vector2(contentWidth * 0.45f, 32f), 21, TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text volVal = CreateText(parent, "Vol_Value", $"{Mathf.RoundToInt(session.MasterVolume * 100f)}%", new Vector2(contentWidth * 0.35f, y), new Vector2(120f, 32f), 21, AccentCyan, TextAnchor.MiddleRight, FontStyle.Bold);
+            y -= 36f;
 
             float sliderWidth = contentWidth - 168f;
             var slider = CreateSlider(parent, "Vol_Slider", new Vector2(0f, y), new Vector2(sliderWidth, 34f), session.MasterVolume, v =>
@@ -463,7 +465,29 @@ namespace MicroRepair.VR
                 session.SetMasterVolume(session.MasterVolume + 0.1f, saveImmediately: true);
             }, PanelBorder);
 
-            y -= (rowH + gap);
+            y -= 58f;
+
+            // Pomogator Distance slider + -/+ buttons
+            CreateText(parent, "PomoDist_Label", "Дистанция Помогатора", new Vector2(-contentWidth * 0.18f, y), new Vector2(contentWidth * 0.62f, 32f), 21, TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text pomoDistVal = CreateText(parent, "PomoDist_Value", $"{Mathf.RoundToInt(session.PomogatorDistance * 100f)} см", new Vector2(contentWidth * 0.35f, y), new Vector2(130f, 32f), 21, AccentCyan, TextAnchor.MiddleRight, FontStyle.Bold);
+            y -= 36f;
+
+            var pomoDistSlider = CreateSlider(parent, "PomoDist_Slider", new Vector2(0f, y), new Vector2(sliderWidth, 34f), session.PomogatorDistance, v =>
+            {
+                session.SetPomogatorDistance(v, saveImmediately: false);
+                pomoDistVal.text = $"{Mathf.RoundToInt(v * 100f)} см";
+            }, VRGameSession.MinPomogatorDistance, VRGameSession.MaxPomogatorDistance);
+
+            CreateButton(parent, "PomoDist_Minus", "−", new Vector2(-contentWidth * 0.5f + 30f, y), new Vector2(56f, 44f), CardBg, CardHoverBg, TextPrimary, 26, () =>
+            {
+                session.SetPomogatorDistance(session.PomogatorDistance - 0.05f, saveImmediately: true);
+            }, PanelBorder);
+            CreateButton(parent, "PomoDist_Plus", "+", new Vector2(contentWidth * 0.5f - 30f, y), new Vector2(56f, 44f), CardBg, CardHoverBg, TextPrimary, 26, () =>
+            {
+                session.SetPomogatorDistance(session.PomogatorDistance + 0.05f, saveImmediately: true);
+            }, PanelBorder);
+
+            y -= 64f;
 
             // Turn Mode
             var turnRefresh = CreateSegmentedRow(parent, "Turn_Row", "Поворот", y, contentWidth,
@@ -501,6 +525,11 @@ namespace MicroRepair.VR
                 if (volVal == null || slider == null) return;
                 volVal.text = $"{Mathf.RoundToInt(session.MasterVolume * 100f)}%";
                 slider.SetValueWithoutNotify(session.MasterVolume);
+                if (pomoDistVal != null && pomoDistSlider != null)
+                {
+                    pomoDistVal.text = $"{Mathf.RoundToInt(session.PomogatorDistance * 100f)} см";
+                    pomoDistSlider.SetValueWithoutNotify(session.PomogatorDistance);
+                }
                 turnRefresh();
                 snapRefresh();
                 setSnapInteractable?.Invoke(session.TurnMode == RotationMechanic.Snap);
@@ -518,7 +547,9 @@ namespace MicroRepair.VR
             Vector2 anchoredPos,
             Vector2 size,
             float initialValue,
-            Action<float> onChanged)
+            Action<float> onChanged,
+            float minValue = 0f,
+            float maxValue = 1f)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -581,9 +612,9 @@ namespace MicroRepair.VR
             slider.handleRect = hRt;
             slider.targetGraphic = hImg;
             slider.direction = UnityEngine.UI.Slider.Direction.LeftToRight;
-            slider.minValue = 0f;
-            slider.maxValue = 1f;
-            slider.SetValueWithoutNotify(initialValue);
+            slider.minValue = minValue;
+            slider.maxValue = maxValue;
+            slider.SetValueWithoutNotify(Mathf.Clamp(initialValue, minValue, maxValue));
             slider.onValueChanged.AddListener(v => onChanged?.Invoke(v));
 
             return slider;

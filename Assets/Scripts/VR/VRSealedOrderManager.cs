@@ -108,7 +108,7 @@ namespace MicroRepair.VR
                 var mgr = PCRepairGameManager.Instance;
                 bool canToggleShortcut = mgr == null
                     || mgr.CurrentScaleMode == PlayerScaleMode.BigHuman
-                    || (!IsRamLockedInside() && !mgr.IsSystemRunning);
+                    || (!IsRamLockedInside() && !mgr.IsSystemRunning && (mgr.SupplyDropManager == null || !mgr.SupplyDropManager.HasBeenDelivered));
                 if (canToggleShortcut)
                 {
                     ToggleSealedOrder();
@@ -156,6 +156,17 @@ namespace MicroRepair.VR
 
         public void SetSealedOrder(bool sealedOrder)
         {
+            if (sealedOrder == isSealedOrder) return;
+
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr != null && mgr.SupplyDropManager != null && mgr.SupplyDropManager.HasBeenDelivered)
+            {
+                mgr.NotifyRepairProgress(
+                    "Капсула ЗИП уже доставлена — режим заказа зафиксирован!", true);
+                if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayErrorBuzz();
+                return;
+            }
+
             if (!sealedOrder && IsRamLockedInside())
             {
                 PCRepairGameManager.Instance?.NotifyRepairProgress(

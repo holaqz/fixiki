@@ -21,6 +21,9 @@ namespace MicroRepair.VR
         [SerializeField] private float acceptRadius = 0.85f;
         [SerializeField] private float pcSendRadius = 2.8f;
         [SerializeField] private float rejectCooldownSeconds = 1.8f;
+        [SerializeField] private bool capsuleDoorMode;
+
+        public bool CapsuleDoorMode => capsuleDoorMode;
 
         private const int TrayColumns = 4;
         private const float TraySpacingX = 0.085f;
@@ -80,6 +83,8 @@ namespace MicroRepair.VR
 
         private void Update()
         {
+            if (capsuleDoorMode) return;
+
             UpdateRingPulse();
 
             Vector3 portalPos = mouthPoint != null ? mouthPoint.position : transform.position;
@@ -159,6 +164,66 @@ namespace MicroRepair.VR
             workshopTrashTray = trashTray;
             portalRingRenderer = ringRend;
             portalParticles = vfx;
+            capsuleDoorMode = false;
+        }
+
+        public void ConfigureForCapsule(Transform capsuleCenter, Transform trashTray, ParticleSystem vfx)
+        {
+            mouthPoint = capsuleCenter != null ? capsuleCenter : transform;
+            workshopTrashTray = trashTray;
+            portalRingRenderer = null;
+            portalParticles = vfx;
+            capsuleDoorMode = true;
+        }
+
+        /// <summary>
+        /// Disposes all eligible waste items and stunned saboteur bots currently resting inside
+        /// the supply capsule interior when its door closes. Spare cargo, tools, and awake bots stay untouched.
+        /// </summary>
+        public int DisposeAllInsideCapsule(Transform capsuleRoot, float interiorRadius = 1.12f, float minLocalY = -0.30f, float maxLocalY = 2.05f)
+        {
+            if (capsuleRoot == null) return 0;
+
+            int disposedNow = 0;
+            var tags = FindObjectsByType<VRDisposableItemTag>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < tags.Length; i++)
+            {
+                VRDisposableItemTag tag = tags[i];
+                if (tag == null || tag.isDisposed || !tag.gameObject.activeInHierarchy) continue;
+
+                Grabbable g = tag.GetComponent<Grabbable>();
+                if (g != null && g.BeingHeld) continue;
+
+                Vector3 lp = capsuleRoot.InverseTransformPoint(tag.transform.position);
+                float horizR = Mathf.Sqrt(lp.x * lp.x + lp.z * lp.z);
+                if (horizR > interiorRadius || lp.y < minLocalY || lp.y > maxLocalY) continue;
+
+                if (TryDisposeObject(tag.gameObject))
+                {
+                    disposedNow++;
+                }
+            }
+
+            // Also check beacon flag if RAM is seated and placed inside the capsule
+            var flags = FindObjectsByType<VRTeleportBeaconFlag>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < flags.Length; i++)
+            {
+                VRTeleportBeaconFlag flag = flags[i];
+                if (flag == null || !flag.gameObject.activeInHierarchy) continue;
+                Grabbable fg = flag.GetComponent<Grabbable>();
+                if (fg != null && fg.BeingHeld) continue;
+
+                Vector3 lp = capsuleRoot.InverseTransformPoint(flag.transform.position);
+                float horizR = Mathf.Sqrt(lp.x * lp.x + lp.z * lp.z);
+                if (horizR > interiorRadius || lp.y < minLocalY || lp.y > maxLocalY) continue;
+
+                if (TryDisposeObject(flag.gameObject))
+                {
+                    disposedNow++;
+                }
+            }
+
+            return disposedNow;
         }
 
         /// <summary>
@@ -210,9 +275,9 @@ namespace MicroRepair.VR
                 parentZone.ReleaseAll();
             }
 
-            // FX & Audio
+            // FX & Audio (capsule-door disposal stays completely silent)
             EmitBurst(targetGo.transform.position, new Color(0.20f, 0.92f, 1.0f));
-            ProceduralAudio.Instance.PlayClick();
+            if (!capsuleDoorMode && ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
             VRHaptics.PulseBoth(0.55f, 0.48f, 0.12f);
 
             // Mark disposed & notify cleanup manager
@@ -353,6 +418,19 @@ namespace MicroRepair.VR
                         GameObject visor = CreateDecorativePrimitive(PrimitiveType.Cube, root.transform, _scrapBotVisorMat);
                         visor.transform.localPosition = new Vector3(0f, 0.020f, 0.027f);
                         visor.transform.localScale = new Vector3(0.032f, 0.008f, 0.004f);
+                        break;
+                    }
+                case DisposableCategory.UnusedPsuPart:
+                    {
+                        GameObject body = CreateDecorativePrimitive(PrimitiveType.Cylinder, root.transform, _scrapCapMat);
+                        body.transform.localPosition = new Vector3(0f, 0.014f, 0f);
+                        body.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+                        body.transform.localScale = new Vector3(0.022f, 0.026f, 0.022f);
+
+                        GameObject lead = CreateDecorativePrimitive(PrimitiveType.Cylinder, root.transform, _scrapFuseCapMat);
+                        lead.transform.localPosition = new Vector3(0f, 0.014f, 0f);
+                        lead.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+                        lead.transform.localScale = new Vector3(0.008f, 0.038f, 0.008f);
                         break;
                     }
             }

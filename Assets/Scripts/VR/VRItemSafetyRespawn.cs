@@ -80,12 +80,21 @@ namespace MicroRepair.VR
         public void RegisterItem(Grabbable g)
         {
             if (g == null || !g.gameObject.scene.IsValid()) return;
-            for (int i = 0; i < _tracked.Count; i++)
-            {
-                if (_tracked[i].grabbable == g) return;
-            }
             Rigidbody rb = g.GetComponent<Rigidbody>();
             if (rb == null) return;
+            for (int i = 0; i < _tracked.Count; i++)
+            {
+                if (_tracked[i].grabbable == g)
+                {
+                    TrackedItem updated = _tracked[i];
+                    updated.rigidbody = rb;
+                    updated.startPos = g.transform.position;
+                    updated.startRot = g.transform.rotation;
+                    updated.startParent = g.transform.parent;
+                    _tracked[i] = updated;
+                    return;
+                }
+            }
             _tracked.Add(new TrackedItem
             {
                 grabbable = g,
@@ -126,11 +135,17 @@ namespace MicroRepair.VR
                 if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>(FindObjectsInactive.Include);
                 if (_pomogator != null && _pomogator.IsManagedTool(g))
                 {
-                    var fl = g.GetComponent<VRFlashlightTool>();
-                    if (fl != null) fl.ForceDetachFromShoulder();
-                    if (g.BeingHeld) g.DropItem(false, true);
-                    g.gameObject.SetActive(false);
+                    _pomogator.StowToolSilently(g);
                     PCRepairGameManager.Instance?.NotifyRepairProgress("Инструмент возвращён в Помогатор");
+                    recovered++;
+                    continue;
+                }
+
+                if (fuse != null)
+                {
+                    bool wasBlown = fuse.IsBlown;
+                    fuse.ResetToTray();
+                    if (wasBlown) fuse.SetBlownState(true);
                     recovered++;
                     continue;
                 }

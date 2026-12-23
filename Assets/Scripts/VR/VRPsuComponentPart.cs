@@ -21,6 +21,12 @@ namespace MicroRepair.VR
         private static readonly List<VRPsuComponentPart> _activeParts = new List<VRPsuComponentPart>();
         public static IReadOnlyList<VRPsuComponentPart> ActiveParts => _activeParts;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _activeParts.Clear();
+        }
+
         [Header("Component Spec")]
         [SerializeField] private PsuPartKind kind = PsuPartKind.Resistor;
         [SerializeField, Range(1, 3)] private int ratingValue = 1;
@@ -78,8 +84,13 @@ namespace MicroRepair.VR
         {
             if (grabbable == null) grabbable = GetComponent<Grabbable>();
             if (rb == null) rb = GetComponent<Rigidbody>();
+            if (grabbable != null)
+            {
+                grabbable.CanBeSnappedToSnapZone = true;
+            }
             CacheTrayHomeIfNeeded();
             ApplyNominalBodyColor();
+            EnsureDisposableTag();
             if (!isDiagnosed && badgeRoot != null)
             {
                 badgeRoot.SetActive(false);
@@ -134,6 +145,10 @@ namespace MicroRepair.VR
             bodyRenderer = bodyRend;
             grabbable = grab != null ? grab : GetComponent<Grabbable>();
             rb = body != null ? body : GetComponent<Rigidbody>();
+            if (grabbable != null)
+            {
+                grabbable.CanBeSnappedToSnapZone = true;
+            }
 
             ApplySeedSpec(ratingValue, isBurnt);
             CacheTrayHomeIfNeeded();
@@ -150,6 +165,7 @@ namespace MicroRepair.VR
             isDiagnosed = false;
 
             ApplyNominalBodyColor();
+            EnsureDisposableTag();
 
             if (badgeRoot != null)
             {
@@ -216,6 +232,7 @@ namespace MicroRepair.VR
             if (grabbable != null)
             {
                 grabbable.ForceDisableKinematicOnDrop = true;
+                grabbable.CanBeSnappedToSnapZone = true;
                 grabbable.enabled = true;
                 grabbable.UpdateOriginalParent(_trayParent);
             }
@@ -283,6 +300,19 @@ namespace MicroRepair.VR
         public void ForceDiagnoseForTest()
         {
             OnFingerProbeComplete(out _, out _, out _, out _);
+        }
+
+        private void EnsureDisposableTag()
+        {
+            VRDisposableItemTag tag = GetComponent<VRDisposableItemTag>();
+            if (tag == null)
+            {
+                tag = gameObject.AddComponent<VRDisposableItemTag>();
+            }
+            tag.category = DisposableCategory.UnusedPsuPart;
+            tag.displayName = kind == PsuPartKind.Resistor
+                ? $"лишний резистор (-{ratingValue}V)"
+                : $"лишний конденсатор (-{ratingValue}R)";
         }
 
         private void CacheTrayHomeIfNeeded()

@@ -193,6 +193,12 @@ namespace MicroRepair.VR
                 return;
             }
 
+            var menu = FindFirstObjectByType<VRInGameMenuController>();
+            if (menu != null && (menu.IsPauseOpen || menu.IsCompleteOverlayOpen))
+            {
+                return;
+            }
+
             if (Time.unscaledTime - _lastSwitchTime < switchCooldown)
             {
                 return;

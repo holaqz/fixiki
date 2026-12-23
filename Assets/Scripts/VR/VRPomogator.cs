@@ -76,10 +76,12 @@ namespace MicroRepair.VR
         private readonly RaycastHit[] _pcRayHits = new RaycastHit[16];
         private readonly RaycastHit[] _wallRayHits = new RaycastHit[12];
         private float _presentFrontUntilTime = -10f;
+        private float _toolHoldForwardZ = 0.16f;
         private bool _screenFaceConfigured;
 
         public bool IsMenuOpen => _isMenuOpen;
         public bool IsPresentingDiagnostic => Time.unscaledTime < _presentFrontUntilTime;
+        public float FaceMenuDistance => openMenuOffset.z;
         public int SlotCount => toolSlots != null ? toolSlots.Length : 0;
         public int HoveredSlot => _activeHoveredSlot;
         public int UnlockedCount
@@ -106,6 +108,10 @@ namespace MicroRepair.VR
         private void Start()
         {
             if (radialMenuRoot != null) radialMenuRoot.SetActive(false);
+            if (VRGameSession.HasInstance)
+            {
+                SetFaceDistance(VRGameSession.Instance.PomogatorDistance);
+            }
             StowAllToolsSilentlyOnStart();
             RefreshAllSlotVisuals();
             SetScreenState("^_^", _baseAntennaColor);
@@ -128,6 +134,11 @@ namespace MicroRepair.VR
             {
                 StopCoroutine(_activeLaunchRoutine);
                 _activeLaunchRoutine = null;
+            }
+            if (_screenFlashRoutine != null)
+            {
+                StopCoroutine(_screenFlashRoutine);
+                _screenFlashRoutine = null;
             }
             if (_currentlyLaunchedRb != null && (_currentlyLaunchedTool == null || !_currentlyLaunchedTool.BeingHeld))
             {
@@ -280,6 +291,26 @@ namespace MicroRepair.VR
                 return false;
             }
 
+            // Quick-stow: selecting an already-held tool in the radial menu stows it cleanly
+            if (slot.grabbable.gameObject.activeInHierarchy && slot.grabbable.BeingHeld)
+            {
+                slot.grabbable.DropItem(false, true);
+                var fl = slot.grabbable.GetComponent<VRFlashlightTool>();
+                if (fl != null) fl.ForceDetachFromShoulder();
+                EmitFx(slot.grabbable.transform.position, unlockedBtnColor);
+                slot.grabbable.gameObject.SetActive(false);
+                if (_wasHeld != null && index < _wasHeld.Length) _wasHeld[index] = false;
+                ProceduralAudio.Instance.PlayClick();
+                FlashScreen("OK", unlockedBtnColor, 0.6f);
+                if (_isMenuOpen)
+                {
+                    _isMenuOpen = false;
+                    ClearAllHover();
+                    if (radialMenuRoot != null) radialMenuRoot.SetActive(false);
+                }
+                return true;
+            }
+
             RecallAndLaunchSingleInstance(slot);
             if (_isMenuOpen)
             {
@@ -379,6 +410,8 @@ namespace MicroRepair.VR
                 if (slot == null || slot.grabbable == null || !_usedByPlayer[i]) continue;
                 if (slot.grabbable.gameObject.activeInHierarchy)
                 {
+                    var fl = slot.grabbable.GetComponent<VRFlashlightTool>();
+                    if (fl != null && fl.IsShoulderMounted) continue;
                     outList.Add(slot);
                 }
             }
@@ -399,6 +432,22 @@ namespace MicroRepair.VR
                 if (_wasHeld != null && i < _wasHeld.Length) _wasHeld[i] = false;
             }
             return true;
+        }
+
+        public void StowToolSilently(Grabbable g)
+        {
+            if (g == null || toolSlots == null) return;
+            var fl = g.GetComponent<VRFlashlightTool>();
+            if (fl != null) fl.ForceDetachFromShoulder();
+            if (g.BeingHeld) g.DropItem(false, true);
+            g.gameObject.SetActive(false);
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                if (toolSlots[i] != null && toolSlots[i].grabbable == g && _wasHeld != null && i < _wasHeld.Length)
+                {
+                    _wasHeld[i] = false;
+                }
+            }
         }
 
         public bool IsManagedTool(Grabbable g)
@@ -447,11 +496,25 @@ namespace MicroRepair.VR
             }
         }
 
+        public void SetFaceDistance(float distanceMeters)
+        {
+            float d = Mathf.Clamp(distanceMeters, VRGameSession.MinPomogatorDistance, VRGameSession.MaxPomogatorDistance);
+            float scale = d / VRGameSession.DefaultPomogatorDistance;
+            openMenuOffset = new Vector3(-0.04f, -0.02f, d);
+            diagnosticPresentOffset = new Vector3(-0.22f, 0.04f, d + 0.04f);
+            idleShoulderOffset = new Vector3(
+                -0.42f * Mathf.Lerp(1f, scale, 0.45f),
+                0.10f,
+                -0.68f * Mathf.Lerp(1f, scale, 0.65f));
+            _toolHoldForwardZ = Mathf.Clamp(d * 0.30f, 0.12f, 0.34f);
+            pcInteractDistance = Mathf.Max(2.6f, d + 1.8f);
+        }
+
         public void ApplyVrErgonomics()
         {
-            idleShoulderOffset = new Vector3(-0.42f, 0.10f, -0.68f);
-            diagnosticPresentOffset = new Vector3(-0.22f, 0.04f, 0.56f);
-            openMenuOffset = new Vector3(-0.04f, -0.02f, 0.52f);
+            SetFaceDistance(VRGameSession.HasInstance
+                ? VRGameSession.Instance.PomogatorDistance
+                : VRGameSession.DefaultPomogatorDistance);
             stowRadius = 0.48f;
             if (toolSlots == null || toolSlots.Length == 0) return;
 
@@ -524,9 +587,15 @@ namespace MicroRepair.VR
                     PCRepairGameManager.Instance?.NotifyRepairProgress($"Помогатор запомнил: {slot.displayName} ✓");
                 }
 
-                // Stow unlocked tool when dropped right beside Pomogator body
+                // Stow unlocked tool when dropped right beside Pomogator body (skip head-mounted flashlight)
                 if (slot.isUnlocked && _wasHeld[i] && !held && slot.grabbable != _currentlyLaunchedTool)
                 {
+                    var flMounted = slot.grabbable.GetComponent<VRFlashlightTool>();
+                    if (flMounted != null && flMounted.IsShoulderMounted)
+                    {
+                        _wasHeld[i] = false;
+                        continue;
+                    }
                     float dist = Vector3.Distance(slot.grabbable.transform.position, dronePos);
                     if (dist <= stowRadius)
                     {
@@ -768,7 +837,8 @@ namespace MicroRepair.VR
                     }
                     if (closestWall < wantDist)
                     {
-                        desiredPos = cam.transform.position + dir * Mathf.Clamp(closestWall - 0.14f, 0.30f, wantDist);
+                        float minWallDist = Mathf.Min(0.28f, openMenuOffset.z);
+                        desiredPos = cam.transform.position + dir * Mathf.Clamp(closestWall - 0.14f, minWallDist, wantDist);
                     }
                 }
 
@@ -783,10 +853,14 @@ namespace MicroRepair.VR
                 flatFwd.Normalize();
                 Vector3 flatRight = Vector3.Cross(Vector3.up, flatFwd).normalized;
 
+                Vector3 offset = IsHoldingAnyManagedTool()
+                    ? new Vector3(idleShoulderOffset.x, 0.04f, _toolHoldForwardZ)
+                    : idleShoulderOffset;
+
                 desiredPos = cam.transform.position
-                           + flatRight * idleShoulderOffset.x
-                           + Vector3.up * idleShoulderOffset.y
-                           + flatFwd * idleShoulderOffset.z;
+                           + flatRight * offset.x
+                           + Vector3.up * offset.y
+                           + flatFwd * offset.z;
                 speed = followSpeed;
             }
 
@@ -824,7 +898,7 @@ namespace MicroRepair.VR
                 {
                     togglePressed = true;
                 }
-                else if (InputBridge.Instance.XButtonDown && !IsHoldingFlashlight())
+                else if (InputBridge.Instance.XButtonDown && !IsLeftHandHoldingAnyItem())
                 {
                     togglePressed = true;
                 }
@@ -946,6 +1020,30 @@ namespace MicroRepair.VR
             if (hand == ControllerHand.Right) return rightConfirm;
             if (hand == ControllerHand.Left) return leftConfirm;
             return rightConfirm || leftConfirm;
+        }
+
+        private bool IsHoldingAnyManagedTool()
+        {
+            if (toolSlots == null) return false;
+            for (int i = 0; i < toolSlots.Length; i++)
+            {
+                var g = toolSlots[i]?.grabbable;
+                if (g != null && g.gameObject.activeInHierarchy && g.BeingHeld) return true;
+            }
+            return false;
+        }
+
+        private bool IsLeftHandHoldingAnyItem()
+        {
+            var grabbers = FindObjectsByType<Grabber>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < grabbers.Length; i++)
+            {
+                if (grabbers[i] != null && grabbers[i].HandSide == ControllerHand.Left && grabbers[i].HoldingItem)
+                {
+                    return true;
+                }
+            }
+            return IsHoldingFlashlight();
         }
 
         private bool IsHoldingFlashlight()
