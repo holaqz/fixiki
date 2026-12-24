@@ -107,6 +107,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: M_Hero_CobwebSilk
+    second: {fileID: 2100000, guid: 5c5c443a59325f74e9cf2adf676ad5d4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: M_Hero_Copper
     second: {fileID: 2100000, guid: aebc0d37e39a8b2459c1dc57aafe839c, type: 2}
   - first:
@@ -124,6 +129,16 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: M_Hero_DarkOxideMetal
     second: {fileID: 2100000, guid: ad1f7cf116bacd348b09d1f83abc6e54, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_DustFuzz
+    second: {fileID: 2100000, guid: 2e6fb19d1c47f7d43b5dc8949f8f63c4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_DustLintDark
+    second: {fileID: 2100000, guid: 1729a22e0a388aa4790fc267aaaccd48, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -149,6 +164,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: M_Hero_FuseGlass
     second: {fileID: 2100000, guid: 659310284d04b374084f15a6db8b9eae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_FuseGlassBlown
+    second: {fileID: 2100000, guid: edcc657f86095274ab7efc2f559808c7, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

@@ -291,11 +291,16 @@ namespace MicroRepair.VR
                 _cleanupManager.MarkDisposed(targetGo);
             }
 
-            // Deactivate giant object inside PC
-            targetGo.SetActive(false);
-
-            // Spawn miniature scrap on Workshop Trash Tray
-            SpawnMiniatureScrap(tag.category, _disposedCount);
+            // Teleport the ACTUAL real 3D object at miniature 1:1 Workshop scale onto Workshop_Trash_Tray
+            // (never delete the real model or replace it with generic primitive cylinders/cubes!)
+            if (workshopTrashTray != null)
+            {
+                TeleportRealObjectToTray(targetGo, tag.category, _disposedCount);
+            }
+            else
+            {
+                targetGo.SetActive(false);
+            }
             _disposedCount++;
 
             PCRepairGameManager.Instance?.NotifyRepairProgress($"Отправлено в утиль: {tag.displayName} ✓");
@@ -324,7 +329,7 @@ namespace MicroRepair.VR
             }
 
             EmitBurst(go.transform.position, new Color(0.98f, 0.30f, 0.22f));
-            ProceduralAudio.Instance.PlayErrorBuzz();
+            if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayErrorBuzz();
             VRHaptics.PulseBoth(0.35f, 0.30f, 0.08f);
             PCRepairGameManager.Instance?.NotifyRepairProgress(
                 "Инструменты — в Помогатор, рабочие детали оставь в ПК!", true);
@@ -345,6 +350,164 @@ namespace MicroRepair.VR
                 if (winch != null && !winch.IsDismantled) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Teleports the actual disposed 3D GameObject (blown fuse, broken capacitor, PSU part,
+        /// saboteur bot, beacon flag, collapsed winch) directly onto Workshop_Trash_Tray at
+        /// clean kinematic 1:1 miniature scale, preserving its exact sculpted model & blown state.
+        /// </summary>
+        private void TeleportRealObjectToTray(GameObject targetGo, DisposableCategory category, int slotIndex)
+        {
+            if (targetGo == null || workshopTrashTray == null) return;
+
+            // 1. Disarm gameplay scripts, grabs, colliders, physics, particle loops & floating world canvases
+            foreach (var g in targetGo.GetComponentsInChildren<Grabbable>(true))
+            {
+                if (g == null) continue;
+                g.CanBeSnappedToSnapZone = false;
+                g.enabled = false;
+            }
+            foreach (var rb in targetGo.GetComponentsInChildren<Rigidbody>(true))
+            {
+                if (rb == null) continue;
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                rb.isKinematic = true;
+                rb.useGravity = false;
+                rb.detectCollisions = false;
+                rb.constraints = RigidbodyConstraints.FreezeAll;
+            }
+            foreach (var col in targetGo.GetComponentsInChildren<Collider>(true))
+            {
+                if (col != null) col.enabled = false;
+            }
+            foreach (var ps in targetGo.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                if (ps != null) ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+            foreach (var lgt in targetGo.GetComponentsInChildren<Light>(true))
+            {
+                if (lgt != null) lgt.enabled = false;
+            }
+            foreach (var cv in targetGo.GetComponentsInChildren<Canvas>(true))
+            {
+                if (cv != null) cv.gameObject.SetActive(false);
+            }
+
+            // Disable active gameplay behaviours while keeping VRDisposableItemTag intact
+            foreach (var mb in targetGo.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (mb == null || mb is VRDisposableItemTag) continue;
+                mb.enabled = false;
+            }
+
+            // Ensure object stays visible so we can measure its real rendered bounds accurately
+            targetGo.SetActive(true);
+
+            // Compute current world bounds across all enabled renderers
+            float maxExtent = MeasureMaxBoundExtent(targetGo);
+            float targetSize;
+            Quaternion lieRot;
+            float yaw = (slotIndex * 53f + 22f) % 360f;
+            switch (category)
+            {
+                case DisposableCategory.BlownFuse:
+                    targetSize = 0.068f;
+                    lieRot = Quaternion.Euler(0f, yaw, 90f); // lay glass fuse naturally on its side in tray
+                    break;
+                case DisposableCategory.OldCapacitor:
+                    targetSize = 0.064f;
+                    lieRot = Quaternion.Euler(78f, yaw, 14f); // lay bloated cap tilted naturally on its side
+                    break;
+                case DisposableCategory.UnusedPsuPart:
+                    targetSize = 0.058f;
+                    lieRot = Quaternion.Euler(0f, yaw, 0f);
+                    break;
+                case DisposableCategory.SaboteurBot:
+                    targetSize = 0.072f;
+                    lieRot = Quaternion.Euler(14f, yaw, 168f); // flipped/powered-down defeated bot!
+                    break;
+                case DisposableCategory.BeaconFlag:
+                    targetSize = 0.085f;
+                    lieRot = Quaternion.Euler(0f, yaw, 90f);
+                    break;
+                case DisposableCategory.CollapsedWinch:
+                    targetSize = 0.072f;
+                    lieRot = Quaternion.Euler(0f, yaw, 0f);
+                    break;
+                default:
+                    targetSize = 0.064f;
+                    lieRot = Quaternion.Euler(0f, yaw, 0f);
+                    break;
+            }
+
+            float scaleRatio = targetSize / Mathf.Max(0.05f, maxExtent);
+            Vector3 prevWorldScale = targetGo.transform.lossyScale;
+
+            int colIdx = slotIndex % TrayColumns;
+            int rowIdx = (slotIndex / TrayColumns) % 3;
+            Vector3 localSlotPos = new Vector3(
+                (colIdx - (TrayColumns - 1) * 0.5f) * TraySpacingX,
+                TrayOffsetY + 0.015f,
+                (rowIdx - 1.0f) * TraySpacingZ * 0.88f);
+
+            targetGo.transform.SetParent(workshopTrashTray, false);
+            targetGo.transform.localRotation = lieRot;
+
+            Vector3 trayLossy = workshopTrashTray.lossyScale;
+            targetGo.transform.localScale = new Vector3(
+                (prevWorldScale.x * scaleRatio) / Mathf.Max(0.001f, Mathf.Abs(trayLossy.x)),
+                (prevWorldScale.y * scaleRatio) / Mathf.Max(0.001f, Mathf.Abs(trayLossy.y)),
+                (prevWorldScale.z * scaleRatio) / Mathf.Max(0.001f, Mathf.Abs(trayLossy.z)));
+            targetGo.transform.localPosition = localSlotPos;
+
+            // Align the exact rendered bottom of the shrunken 3D mesh flush on the tray floor!
+            if (TryComputeWorldRendererBounds(targetGo, out Bounds finalBounds))
+            {
+                Vector3 desiredSlotWorld = workshopTrashTray.TransformPoint(new Vector3(localSlotPos.x, TrayOffsetY, localSlotPos.z));
+                Vector3 shift = new Vector3(
+                    desiredSlotWorld.x - finalBounds.center.x,
+                    desiredSlotWorld.y - finalBounds.min.y,
+                    desiredSlotWorld.z - finalBounds.center.z);
+                targetGo.transform.position += shift;
+            }
+        }
+
+        private static float MeasureMaxBoundExtent(GameObject go)
+        {
+            if (TryComputeWorldRendererBounds(go, out Bounds b))
+            {
+                return Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+            }
+            return 0.5f;
+        }
+
+        private static bool TryComputeWorldRendererBounds(GameObject go, out Bounds bounds)
+        {
+            bounds = default;
+            bool hasAny = false;
+            var renderers = go.GetComponentsInChildren<Renderer>(false);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null || !r.enabled || r is ParticleSystemRenderer || r is LineRenderer) continue;
+                Bounds rb = r.bounds;
+                if (rb.size.sqrMagnitude < 1e-8f) continue;
+                if (!hasAny)
+                {
+                    bounds = rb;
+                    hasAny = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(rb);
+                }
+            }
+            return hasAny;
         }
 
         private void SpawnMiniatureScrap(DisposableCategory category, int slotIndex)

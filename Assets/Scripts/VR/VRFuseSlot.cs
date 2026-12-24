@@ -1444,6 +1444,22 @@ namespace MicroRepair.VR
 
         private void RefreshVisuals()
         {
+            if (fuseVisual != null)
+            {
+                Transform heroVis = fuseVisual.Find("Blender_Hero_Visual");
+                Transform blownVis = fuseVisual.Find("Blender_Blown_Visual");
+                if (heroVis != null && blownVis != null)
+                {
+                    bool showBlown = !_extractingIntact &&
+                        (_state == FuseSlotState.BlownSeated ||
+                         _state == FuseSlotState.BlownWigglingX ||
+                         _state == FuseSlotState.BlownWigglingZ ||
+                         _state == FuseSlotState.BlownReadyToPull);
+                    heroVis.gameObject.SetActive(!showBlown);
+                    blownVis.gameObject.SetActive(showBlown);
+                }
+            }
+
             if (emptyGhostVisual != null)
             {
                 emptyGhostVisual.SetActive(_state == FuseSlotState.Empty);

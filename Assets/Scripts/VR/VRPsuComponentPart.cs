@@ -74,7 +74,7 @@ namespace MicroRepair.VR
         public VRPsuComponentSlot SeatedSlot { get; set; }
 
         // IFingerProbeTarget
-        public bool CanBeFingerProbed => gameObject.activeInHierarchy;
+        public bool CanBeFingerProbed => enabled && gameObject.activeInHierarchy;
         public bool RequiresPowerOffToProbe => false;
         public Vector3 ProbeContactA => contactA != null ? contactA.position : transform.position + transform.right * 0.08f;
         public Vector3 ProbeContactB => contactB != null ? contactB.position : transform.position - transform.right * 0.08f;

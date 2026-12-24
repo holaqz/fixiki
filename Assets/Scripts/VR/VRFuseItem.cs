@@ -33,7 +33,7 @@ namespace MicroRepair.VR
         public bool IsSeatedInSlot { get; set; }
 
         // IFingerProbeTarget
-        public bool CanBeFingerProbed => !IsSeatedInSlot && gameObject.activeInHierarchy;
+        public bool CanBeFingerProbed => enabled && !IsSeatedInSlot && gameObject.activeInHierarchy;
         public bool RequiresPowerOffToProbe => false;
         public Vector3 ProbeContactA => transform.position + transform.up * CapHalfSpan;
         public Vector3 ProbeContactB => transform.position - transform.up * CapHalfSpan;
@@ -167,6 +167,21 @@ namespace MicroRepair.VR
 
         private void ApplyBlownVisual()
         {
+            Transform heroVis = transform.Find("Blender_Hero_Visual");
+            Transform blownVis = transform.Find("Blender_Blown_Visual");
+            if (heroVis != null && blownVis != null)
+            {
+                heroVis.gameObject.SetActive(!isBlown);
+                blownVis.gameObject.SetActive(isBlown);
+                Transform origGlass = transform.Find("Fuse_Glass");
+                if (origGlass != null)
+                {
+                    var omr = origGlass.GetComponent<MeshRenderer>();
+                    if (omr != null) omr.enabled = !isBlown;
+                }
+                return;
+            }
+
             CacheGlass();
             if (_glassRenderer == null) return;
             Material mat = Application.isPlaying ? _glassRenderer.material : _glassRenderer.sharedMaterial;

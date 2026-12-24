@@ -91,6 +91,7 @@ namespace MicroRepair.Editor
             s2 += ApplyMotherboardLandmarks();
             s2 += ApplyPsuInternals(mats);
             s2 += ApplySupplyCapsuleAndPack();
+            s2 += ApplyStage8SmallModels(mats);
 
             // Stage 3-5: Motherboard PCB PBR, Chassis Steel & Daughterboard PBR, Workshop Lighting, Ambient Dust Motes, Probes & ACES
             ApplyMotherboardPcbPbr(mats);
@@ -343,6 +344,10 @@ namespace MicroRepair.Editor
             Make("M_Hero_OledGlass",      "#08111A", 0.12f, 0.94f, null,       0.00f, null);
             Make("M_Hero_ClearAcrylic",   "#B8E6FA", 0.04f, 0.94f, null,       0.00f, null,       null, null, 0f, true, 0.22f);
             Make("M_Hero_FuseGlass",      "#C6ECFA", 0.04f, 0.94f, null,       0.00f, null,       null, null, 0f, true, 0.38f);
+            Make("M_Hero_FuseGlassBlown", "#24201E", 0.06f, 0.78f, null,       0.00f, null,       null, null, 0f, true, 0.72f);
+            Make("M_Hero_DustFuzz",       "#A29E96", 0.00f, 0.08f, texNylonN,  0.65f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
+            Make("M_Hero_DustLintDark",   "#76736C", 0.00f, 0.06f, texNylonN,  0.70f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
+            Make("M_Hero_CobwebSilk",     "#DDE2DC", 0.00f, 0.18f, texNylonN,  0.40f, null,       null, null, 0f, true, 0.80f, new Vector2(3f, 3f));
             Make("M_Hero_BristleCyan",    "#6FDDF5", 0.00f, 0.38f, texNylonN,  0.35f, null,       null, null, 0f, false, 1f, new Vector2(3f, 3f));
             Make("M_Hero_IronTipHot",     "#D49B6A", 0.88f, 0.74f, texMetalN,  0.20f, null,       null, null, 0f, false, 1f, t2, allowMpbEmission: true);
             Make("M_Hero_FlashlightLens", "#FFF5D6", 0.00f, 0.88f, null,       0.00f, null,       null, "#FFEFA8", 1.35f);
@@ -693,15 +698,15 @@ namespace MicroRepair.Editor
             int count = 0;
             var fuseSpecs = new[]
             {
-                ("VR_Spare_Fuse_5A",       "Part_Fuse_5A.fbx"),
-                ("VR_Spare_Fuse_10A",      "Part_Fuse_10A.fbx"),
-                ("VR_Spare_Fuse_16A",      "Part_Fuse_16A.fbx"),
-                ("VR_Intact_Fuse_F1_5A",   "Part_Fuse_5A.fbx"),
-                ("VR_Intact_Fuse_F2_10A",  "Part_Fuse_10A.fbx"),
-                ("VR_Intact_Fuse_F3_16A",  "Part_Fuse_16A.fbx"),
+                ("VR_Spare_Fuse_5A",       "Part_Fuse_5A.fbx",  "Part_Fuse_Blown_5A.fbx"),
+                ("VR_Spare_Fuse_10A",      "Part_Fuse_10A.fbx", "Part_Fuse_Blown_10A.fbx"),
+                ("VR_Spare_Fuse_16A",      "Part_Fuse_16A.fbx", "Part_Fuse_Blown_16A.fbx"),
+                ("VR_Intact_Fuse_F1_5A",   "Part_Fuse_5A.fbx",  "Part_Fuse_Blown_5A.fbx"),
+                ("VR_Intact_Fuse_F2_10A",  "Part_Fuse_10A.fbx", "Part_Fuse_Blown_10A.fbx"),
+                ("VR_Intact_Fuse_F3_16A",  "Part_Fuse_16A.fbx", "Part_Fuse_Blown_16A.fbx"),
             };
 
-            foreach (var (goName, fbx) in fuseSpecs)
+            foreach (var (goName, fbx, blownFbx) in fuseSpecs)
             {
                 var go = FindObjectEvenIfInactive(goName);
                 if (go == null) continue;
@@ -713,7 +718,17 @@ namespace MicroRepair.Editor
                 var inst = ReplaceVisualChild(go.transform, fbxPath);
                 if (inst == null) continue;
 
-                // Keep existing Fuse_Glass GameObject so VRFuseItem.CacheGlass() finds it & tints it on blown state!
+                // Attach distinct charred BLOWN fuse visual (toggled on automatically by VRFuseItem.SetBlownState(true)!)
+                var blownInst = ReplaceVisualChild(go.transform, $"{Stage2ModelsDir}/{blownFbx}", "Blender_Blown_Visual");
+                if (blownInst != null)
+                {
+                    var fi = go.GetComponent<VRFuseItem>();
+                    bool blown = fi != null && fi.IsBlown;
+                    blownInst.SetActive(blown);
+                    inst.SetActive(!blown);
+                }
+
+                // Keep existing Fuse_Glass GameObject for healthy glass tint fallback
                 Transform origGlass = go.transform.Find("Fuse_Glass");
                 var blenderGlassRend = FindChildRenderer(inst, "_Glass");
                 if (origGlass != null && blenderGlassRend != null)
@@ -728,12 +743,62 @@ namespace MicroRepair.Editor
                         origGlass.localPosition = Vector3.zero;
                         origGlass.localRotation = Quaternion.identity;
                         origGlass.localScale = Vector3.one;
-                        omr.enabled = true;
+                        omr.enabled = inst.activeSelf;
                         blenderGlassRend.enabled = false;
                         EditorUtility.SetDirty(origGlass);
                     }
                 }
                 count++;
+            }
+
+            // Upgrade Old_Fuse_Visual & Clip_Top / Clip_Bottom inside Fuse_Slot_F1/F2/F3!
+            var slotSpecs = new[]
+            {
+                ("Fuse_Slot_F1", "Part_Fuse_5A.fbx",  "Part_Fuse_Blown_5A.fbx"),
+                ("Fuse_Slot_F2", "Part_Fuse_10A.fbx", "Part_Fuse_Blown_10A.fbx"),
+                ("Fuse_Slot_F3", "Part_Fuse_16A.fbx", "Part_Fuse_Blown_16A.fbx"),
+            };
+            foreach (var (slotName, healthyFbx, blownFbx) in slotSpecs)
+            {
+                var slotGo = FindObjectEvenIfInactive(slotName);
+                if (slotGo == null) continue;
+
+                Transform oldVis = slotGo.transform.Find("Old_Fuse_Visual");
+                if (oldVis != null)
+                {
+                    DisablePrimitiveRenderer(oldVis, "Fuse_Glass");
+                    DisablePrimitiveRenderer(oldVis, "Fuse_Cap_Top");
+                    DisablePrimitiveRenderer(oldVis, "Fuse_Cap_Bot");
+                    var hInst = ReplaceVisualChild(oldVis, $"{Stage2ModelsDir}/{healthyFbx}", VisualChildName);
+                    var bInst = ReplaceVisualChild(oldVis, $"{Stage2ModelsDir}/{blownFbx}", "Blender_Blown_Visual");
+                    if (bInst != null && hInst != null)
+                    {
+                        // Default edit state: F2 shows blown, F1/F3 show healthy; VRFuseSlot.RefreshVisuals toggles live at runtime!
+                        bool defaultBlown = slotName == "Fuse_Slot_F2";
+                        hInst.SetActive(!defaultBlown);
+                        bInst.SetActive(defaultBlown);
+                        count++;
+                    }
+                }
+
+                // Sculpted spring-copper fuse retention clips on Clip_Top / Clip_Bottom!
+                foreach (string clipName in new[] { "Clip_Top", "Clip_Bottom" })
+                {
+                    Transform clipTr = slotGo.transform.Find(clipName);
+                    if (clipTr == null) continue;
+                    DisableOwnRenderer(clipTr.gameObject);
+                    var clipInst = ReplaceVisualChild(clipTr, $"{Stage2ModelsDir}/Part_FuseClip_Hardware.fbx");
+                    if (clipInst != null)
+                    {
+                        // Cancel non-uniform scale (0.24, 0.12, 0.14) so sculpted clip keeps exact true proportions!
+                        Vector3 ps = clipTr.localScale;
+                        clipInst.transform.localScale = new Vector3(
+                            1f / Mathf.Max(0.01f, ps.x),
+                            1f / Mathf.Max(0.01f, ps.y),
+                            1f / Mathf.Max(0.01f, ps.z));
+                        count++;
+                    }
+                }
             }
             return count;
         }
@@ -1266,6 +1331,293 @@ namespace MicroRepair.Editor
             return count;
         }
 
+        // ==================== STAGE 8: SMALL MODELS ON ALL REMAINING PRIMITIVES ====================
+        private static int ApplyStage8SmallModels(Dictionary<string, Material> mats)
+        {
+            int count = 0;
+
+            // 1. Clean up leftover primitive Petal_Leaf cubes on Broken_Capacitor
+            var brokenCap = FindObjectEvenIfInactive("Broken_Capacitor");
+            if (brokenCap != null)
+            {
+                foreach (Transform ch in brokenCap.transform)
+                {
+                    if (ch.name.Contains("Petal_Leaf"))
+                    {
+                        var mr = ch.GetComponent<MeshRenderer>();
+                        if (mr != null) { mr.enabled = false; EditorUtility.SetDirty(mr); }
+                    }
+                }
+            }
+
+            // 2. Fluffy stylized 3D dust-bunny clumps for ALL DustPile instances!
+            string[] dustVariants = { "Part_DustClump_A.fbx", "Part_DustClump_B.fbx", "Part_DustClump_C.fbx" };
+            var dustPiles = UnityEngine.Object.FindObjectsByType<DustPile>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            int dIdx = 0;
+            foreach (var dp in dustPiles)
+            {
+                if (dp == null) continue;
+                string n = dp.gameObject.name;
+
+                // Cobweb_Pile_0/1/2 get sculpted radial cobweb knots!
+                if (n.StartsWith("Cobweb_Pile_", StringComparison.OrdinalIgnoreCase))
+                {
+                    DisableOwnRenderer(dp.gameObject);
+                    foreach (Transform ch in dp.transform)
+                    {
+                        if (ch.name == VisualChildName) continue;
+                        var mr = ch.GetComponent<MeshRenderer>();
+                        if (mr != null) mr.enabled = false;
+                    }
+                    var kInst = ReplaceVisualChild(dp.transform, $"{Stage2ModelsDir}/Part_CobwebKnot.fbx");
+                    if (kInst != null)
+                    {
+                        kInst.transform.localRotation = Quaternion.Euler(0f, 0f, dIdx * 37f);
+                        count++;
+                    }
+                    dIdx++;
+                    continue;
+                }
+
+                // All other DustPiles (DustPile_0/1/2, RAM_Latch_Dust_0/1, Upper_Dust_0/1/2) -> organic dust-bunny clumps!
+                DisableOwnRenderer(dp.gameObject);
+                foreach (Transform ch in dp.transform)
+                {
+                    if (ch.name == VisualChildName) continue;
+                    var mr = ch.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.enabled = false;
+                }
+                string fbx = dustVariants[dIdx % dustVariants.Length];
+                var dInst = ReplaceVisualChild(dp.transform, $"{Stage2ModelsDir}/{fbx}");
+                if (dInst != null)
+                {
+                    dInst.transform.localRotation = Quaternion.Euler(0f, (dIdx * 67f) % 360f, 0f);
+                    // DustPile_0/1/2 under RepairStation_Capacitor (Motherboard 0.25x scale) -> fuller, fluffier footprint!
+                    if (n.StartsWith("DustPile_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dInst.transform.localScale = new Vector3(2.1f, 2.5f, 2.1f);
+                        dInst.transform.localPosition = new Vector3(0f, -0.08f, 0f);
+                    }
+                    else
+                    {
+                        dInst.transform.localScale = Vector3.one * 0.96f;
+                        dInst.transform.localPosition = new Vector3(0f, -0.05f, 0f);
+                    }
+                    count++;
+                }
+                dIdx++;
+            }
+
+            // 3. Sculpted Cobweb Strands under GPU (Cobweb_Strand_0..5)
+            var cobRoot = FindObjectEvenIfInactive("Cobweb_Visual_Root");
+            if (cobRoot != null)
+            {
+                foreach (Transform ch in cobRoot.transform)
+                {
+                    if (!ch.name.StartsWith("Cobweb_Strand_", StringComparison.OrdinalIgnoreCase)) continue;
+                    DisableOwnRenderer(ch.gameObject);
+                    var sInst = ReplaceVisualChild(ch, $"{Stage2ModelsDir}/Part_CobwebStrand.fbx");
+                    if (sInst != null) count++;
+                }
+            }
+
+            // 4. PSU Stabilizer Resistors (PSU_Part_R0..R2) & Capacitors (PSU_Part_C0..C2)
+            var resMatPaths = new[]
+            {
+                "Assets/Materials/PsuOverhaul/Mat_Stab_Res_1V_Green.mat",
+                "Assets/Materials/PsuOverhaul/Mat_Stab_Res_2V_Yellow.mat",
+                "Assets/Materials/PsuOverhaul/Mat_Stab_Res_3V_Red.mat"
+            };
+            var capMatPaths = new[]
+            {
+                "Assets/Materials/PsuOverhaul/Mat_Stab_Cap_1R_Cyan.mat",
+                "Assets/Materials/PsuOverhaul/Mat_Stab_Cap_2R_Blue.mat",
+                "Assets/Materials/PsuOverhaul/Mat_Stab_Cap_3R_Violet.mat"
+            };
+            var texPlastN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{HeroTexturesDir}/T_SoftTouchPlastic_N.png");
+            foreach (string mp in resMatPaths)
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>(mp);
+                if (m != null && texPlastN != null) { m.SetTexture("_BumpMap", texPlastN); m.SetFloat("_BumpScale", 0.22f); m.EnableKeyword("_NORMALMAP"); m.SetFloat("_Smoothness", 0.56f); EditorUtility.SetDirty(m); }
+            }
+            foreach (string mp in capMatPaths)
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>(mp);
+                if (m != null && texPlastN != null) { m.SetTexture("_BumpMap", texPlastN); m.SetFloat("_BumpScale", 0.20f); m.EnableKeyword("_NORMALMAP"); m.SetFloat("_Smoothness", 0.64f); EditorUtility.SetDirty(m); }
+            }
+
+            for (int i = 0; i < 3; i++)
+            {
+                var rGo = FindObjectEvenIfInactive($"PSU_Part_R{i}");
+                if (rGo != null)
+                {
+                    DisablePrimitiveRenderer(rGo.transform, "Body");
+                    DisablePrimitiveRenderer(rGo.transform, "Contact_A");
+                    DisablePrimitiveRenderer(rGo.transform, "Contact_B");
+                    var rInst = ReplaceVisualChild(rGo.transform, $"{Stage2ModelsDir}/Part_PsuResistor.fbx");
+                    if (rInst != null)
+                    {
+                        var colRend = FindChildRenderer(rInst, "PsuPart_ColorBody");
+                        var rm = AssetDatabase.LoadAssetAtPath<Material>(resMatPaths[i]);
+                        if (colRend != null && rm != null) { colRend.sharedMaterial = rm; EditorUtility.SetDirty(colRend); }
+                        AssignSerializedRenderer(rGo.GetComponent<VRPsuComponentPart>(), "bodyRenderer", colRend);
+                        count++;
+                    }
+                }
+
+                var cGo = FindObjectEvenIfInactive($"PSU_Part_C{i}");
+                if (cGo != null)
+                {
+                    DisablePrimitiveRenderer(cGo.transform, "Body");
+                    DisablePrimitiveRenderer(cGo.transform, "Contact_A");
+                    DisablePrimitiveRenderer(cGo.transform, "Contact_B");
+                    var cInst = ReplaceVisualChild(cGo.transform, $"{Stage2ModelsDir}/Part_PsuCapacitor.fbx");
+                    if (cInst != null)
+                    {
+                        var colRend = FindChildRenderer(cInst, "PsuPart_ColorBody");
+                        var cm = AssetDatabase.LoadAssetAtPath<Material>(capMatPaths[i]);
+                        if (colRend != null && cm != null) { colRend.sharedMaterial = cm; EditorUtility.SetDirty(colRend); }
+                        AssignSerializedRenderer(cGo.GetComponent<VRPsuComponentPart>(), "bodyRenderer", colRend);
+                        count++;
+                    }
+                }
+            }
+
+            // 5. PSU Stabilizer Slots (Slot_Res_Main, Slot_Res_A, Slot_Cap_1, Slot_Cap_B)
+            foreach (string sn in new[] { "Slot_Res_Main", "Slot_Res_A" })
+            {
+                var sGo = FindObjectEvenIfInactive(sn);
+                if (sGo == null) continue;
+                DisablePrimitiveRenderer(sGo.transform, "Jaw_L");
+                DisablePrimitiveRenderer(sGo.transform, "Jaw_R");
+                // Keep Slot_Ring enabled so VRPsuComponentSlot highlight MPB still works!
+                if (ReplaceVisualChild(sGo.transform, $"{Stage2ModelsDir}/Part_PsuResistorSlot.fbx") != null) count++;
+            }
+            foreach (string sn in new[] { "Slot_Cap_1", "Slot_Cap_B" })
+            {
+                var sGo = FindObjectEvenIfInactive(sn);
+                if (sGo == null) continue;
+                DisablePrimitiveRenderer(sGo.transform, "Thread_Cup");
+                // Keep Thread_Ring enabled for glowing slot status ring!
+                if (ReplaceVisualChild(sGo.transform, $"{Stage2ModelsDir}/Part_PsuCapacitorSlot.fbx") != null) count++;
+            }
+
+            // 6. PSU East_Test_Button, PSU_Shield_ElectroLock & PSU_Zip_Dock
+            var eastBtn = FindObjectEvenIfInactive("East_Test_Button");
+            if (eastBtn != null)
+            {
+                DisablePrimitiveRenderer(eastBtn.transform, "Base");
+                DisablePrimitiveRenderer(eastBtn.transform, "Cap");
+                for (int bi = 0; bi < 8; bi++) DisablePrimitiveRenderer(eastBtn.transform, $"Bezel_{bi}");
+                if (ReplaceVisualChild(eastBtn.transform, $"{Stage2ModelsDir}/Part_PsuTestButton.fbx") != null) count++;
+            }
+
+            var eLock = FindObjectEvenIfInactive("PSU_Shield_ElectroLock");
+            if (eLock != null)
+            {
+                DisablePrimitiveRenderer(eLock.transform, "Lock_Body");
+                if (ReplaceVisualChild(eLock.transform, $"{Stage2ModelsDir}/Part_PsuElectroLock.fbx") != null) count++;
+            }
+
+            var zipDock = FindObjectEvenIfInactive("PSU_Zip_Dock");
+            if (zipDock != null)
+            {
+                Transform ringFrame = zipDock.transform.Find("Dock_Ring_Frame");
+                if (ringFrame != null)
+                {
+                    foreach (var mr in ringFrame.GetComponentsInChildren<MeshRenderer>(true)) mr.enabled = false;
+                }
+                var dInst = ReplaceVisualChild(zipDock.transform, $"{Stage2ModelsDir}/Part_PsuZipDock.fbx");
+                if (dInst != null)
+                {
+                    var capCtrl = UnityEngine.Object.FindFirstObjectByType<VRSupplyContainerController>(FindObjectsInactive.Include);
+                    AssignSerializedRenderer(capCtrl, "psuDockRingRenderer", FindChildRenderer(dInst, "ZipDock_GlowRing"));
+                    count++;
+                }
+            }
+
+            // 7. All 8 Machine Screws (PSU_Service_Door x4 + PSU_Fuse_Shield_Door x4)
+            var allScrews = UnityEngine.Object.FindObjectsByType<VRScrew>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var scr in allScrews)
+            {
+                if (scr == null) continue;
+                Transform sv = scr.transform.Find("Screw_Visual");
+                if (sv == null) continue;
+                foreach (Transform ch in sv)
+                {
+                    if (ch.name == VisualChildName) continue;
+                    var mr = ch.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.enabled = false;
+                }
+                if (ReplaceVisualChild(sv, $"{Stage2ModelsDir}/Part_MachineScrew.fbx") != null) count++;
+            }
+
+            // 8. Giant_Supply_Container Snap-Latches (Latch_Top & Latch_Bottom)
+            var supplyCap = FindObjectEvenIfInactive("Giant_Supply_Container");
+            if (supplyCap != null)
+            {
+                foreach (string ln in new[] { "Latch_Top", "Latch_Bottom" })
+                {
+                    Transform lTr = supplyCap.transform.Find(ln);
+                    if (lTr == null) continue;
+                    DisablePrimitiveRenderer(lTr, "Base_Plate");
+                    if (ReplaceVisualChild(lTr, $"{Stage2ModelsDir}/Part_CapsuleLatchBase.fbx") != null) count++;
+
+                    Transform piv = lTr.Find("Latch_Lever_Pivot");
+                    if (piv != null)
+                    {
+                        DisablePrimitiveRenderer(piv, "Lever_Clasp");
+                        DisablePrimitiveRenderer(piv, "Lever_Lip");
+                        var lInst = ReplaceVisualChild(piv, $"{Stage2ModelsDir}/Part_CapsuleLatch.fbx");
+                        if (lInst != null)
+                        {
+                            AssignSerializedRenderer(lTr.GetComponent<VRSupplyLatch>(), "leverRenderer", FindChildRenderer(lInst, "Latch_LeverGrip"));
+                            count++;
+                        }
+                    }
+                }
+            }
+
+            // 9. Grapple Anchors (CPU Cooler Top, GPU Balcony, Upper L-Board)
+            foreach (string gn in new[] { "Grapple_Anchor_CPU_Cooler_Top", "Grapple_Anchor_GPU_Balcony", "Grapple_Anchor_Upper_LBoard" })
+            {
+                var gGo = FindObjectEvenIfInactive(gn);
+                if (gGo == null) continue;
+                DisablePrimitiveRenderer(gGo.transform, "Grapple_Ring_Visual");
+                DisablePrimitiveRenderer(gGo.transform, "Anchor_Ring");
+                var gInst = ReplaceVisualChild(gGo.transform, $"{Stage2ModelsDir}/Part_GrappleAnchor.fbx");
+                if (gInst != null)
+                {
+                    AssignSerializedRenderer(gGo.GetComponent<VRGrappleAnchor>(), "ringRenderer", FindChildRenderer(gInst, "GrappleAnchor_GlowHalo"));
+                    count++;
+                }
+            }
+
+            // 10. Overhead Pulley on VR_RAM_Winch_Station
+            var pulley = FindObjectEvenIfInactive("Overhead_Pulley");
+            if (pulley != null)
+            {
+                DisablePrimitiveRenderer(pulley.transform, "Pulley_Housing");
+                DisablePrimitiveRenderer(pulley.transform, "Pulley_Wheel");
+                if (ReplaceVisualChild(pulley.transform, $"{Stage2ModelsDir}/Part_OverheadPulley.fbx") != null) count++;
+            }
+
+            // 11. Workshop Decor Storage Crates (Shelf_Box_1/2/3, Side_Rack_BoxA/B)
+            var wsDecor = FindObjectEvenIfInactive("Workshop_Room_Decor");
+            if (wsDecor != null)
+            {
+                foreach (string bn in new[] { "Shelf_Box_1", "Shelf_Box_2", "Shelf_Box_3", "Side_Rack_BoxA", "Side_Rack_BoxB" })
+                {
+                    Transform bTr = wsDecor.transform.Find(bn);
+                    if (bTr == null) continue;
+                    DisableOwnRenderer(bTr.gameObject);
+                    if (ReplaceVisualChild(bTr, $"{Stage2ModelsDir}/Part_HubStorageCrate.fbx") != null) count++;
+                }
+            }
+
+            return count;
+        }
+
         private static void UpgradeHubScenePbr(bool saveScene, bool renderPreview, string previewDir)
         {
             if (!File.Exists(HubScenePath)) return;
@@ -1338,9 +1690,67 @@ namespace MicroRepair.Editor
                 var inst = ReplaceVisualChild(trGo.transform, $"{Stage2ModelsDir}/Part_GoldenTransistor.fbx");
                 if (inst != null)
                 {
-                    inst.transform.localPosition = new Vector3(0f, -0.102f, 0f);
+                    inst.transform.localPosition = new Vector3(0f, -0.098f, 0f);
                     inst.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
                     inst.transform.localScale = Vector3.one * 0.25f;
+                }
+            }
+
+            // Stage 8C: Upgrade HubScene furniture & hardware props (Showcase PC, Spare Towers, Trophy Stand, Storage Crates, Pedestal!)
+            var hubStand = FindObjectEvenIfInactive("Trophy_Transistor_Stand");
+            if (hubStand != null)
+            {
+                DisablePrimitiveRenderer(hubStand.transform, "Stand_Base");
+                ReplaceVisualChild(hubStand.transform, $"{Stage2ModelsDir}/Part_HubTrophyStand.fbx");
+            }
+
+            var hubPed = FindObjectEvenIfInactive("VR_Hub_Pedestal");
+            if (hubPed != null)
+            {
+                foreach (string pn in new[] { "Ped_Base", "Ped_Desk", "Ped_Glow_Bar", "Ped_Post_L", "Ped_Post_R" })
+                    DisablePrimitiveRenderer(hubPed.transform, pn);
+                ReplaceVisualChild(hubPed.transform, $"{Stage2ModelsDir}/Part_HubPedestal.fbx");
+            }
+
+            var hubArch = FindObjectEvenIfInactive("Hub_Room_Architecture");
+            if (hubArch != null)
+            {
+                // Showcase PC on right desk
+                Transform spc = hubArch.transform.Find("Showcase_PC");
+                if (spc != null)
+                {
+                    DisableOwnRenderer(spc.gameObject);
+                    DisablePrimitiveRenderer(hubArch.transform, "Showcase_PC_Glass");
+                    DisablePrimitiveRenderer(hubArch.transform, "Showcase_PC_Accent");
+                    var pcInst = ReplaceVisualChild(spc, $"{Stage2ModelsDir}/Part_HubShowcasePC.fbx");
+                    if (pcInst != null)
+                    {
+                        Vector3 ps = spc.localScale;
+                        pcInst.transform.localScale = new Vector3(1f / Mathf.Max(0.01f, ps.x), 1f / Mathf.Max(0.01f, ps.y), 1f / Mathf.Max(0.01f, ps.z));
+                    }
+                }
+                // Spare PC towers on left rack (facing +X into room -> rotate 180 Y!)
+                foreach (string stName in new[] { "Spare_Tower_1", "Spare_Tower_2" })
+                {
+                    Transform st = hubArch.transform.Find(stName);
+                    if (st == null) continue;
+                    DisableOwnRenderer(st.gameObject);
+                    if (stName == "Spare_Tower_1") DisablePrimitiveRenderer(hubArch.transform, "Spare_Tower_1_Glass");
+                    var tInst = ReplaceVisualChild(st, $"{Stage2ModelsDir}/Part_HubShowcasePC.fbx");
+                    if (tInst != null)
+                    {
+                        Vector3 ps = st.localScale;
+                        tInst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                        tInst.transform.localScale = new Vector3(0.95f / Mathf.Max(0.01f, ps.x), 0.92f / Mathf.Max(0.01f, ps.y), 0.92f / Mathf.Max(0.01f, ps.z));
+                    }
+                }
+                // Storage crates on top of left rack
+                foreach (string bxName in new[] { "Spare_Box_Top1", "Spare_Box_Top2" })
+                {
+                    Transform bx = hubArch.transform.Find(bxName);
+                    if (bx == null) continue;
+                    DisableOwnRenderer(bx.gameObject);
+                    ReplaceVisualChild(bx, $"{Stage2ModelsDir}/Part_HubStorageCrate.fbx");
                 }
             }
 

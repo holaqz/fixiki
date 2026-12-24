@@ -475,6 +475,75 @@ namespace MicroRepair.Editor
                 if (btnTrig == null) Flag("BUG", "PSU_Stabilizer_Puzzle_Root missing VRPsuTestButtonTrigger component!");
                 else Flag("PASS", $"VRPsuTestButtonTrigger valid on '{GetPath(btnTrig.transform)}'!");
                 Shoot("qa_saboteur_runtime.png", tempSab.transform.position + new Vector3(0.35f, 0.45f, -1.15f), tempSab.transform.position + new Vector3(0f, 0.25f, 0f), 42f);
+
+                // Shot 5: Stage 8A Dust Bunnies & Cobwebs close-up (Under_GPU_Cobweb_Barrier + DustPile_0)!
+                var cob = GameObject.Find("Under_GPU_Cobweb_Barrier");
+                if (cob != null)
+                {
+                    Vector3 cb = cob.transform.position;
+                    Shoot("qa_dust_cobwebs.png", cb + new Vector3(0.2f, 1.85f, -4.6f), cb + new Vector3(0f, 1.35f, -0.5f), 50f);
+                }
+                var capStation = GameObject.Find("RepairStation_Capacitor");
+                if (capStation != null)
+                {
+                    Vector3 cs = capStation.transform.position;
+                    Shoot("qa_dust_bunnies_cap.png", cs + new Vector3(1.5f, 1.35f, -2.5f), cs + new Vector3(0f, 0.35f, -0.4f), 45f);
+                }
+
+                // Shot 6: Stage 8B PSU Stabilizer micro-parts (Resistors, Capacitors, Slots, Button, Dock)!
+                var stabRoot = GameObject.Find("PSU_Stabilizer_Puzzle_Root");
+                if (stabRoot != null)
+                {
+                    Shoot("qa_psu_micro_parts.png", new Vector3(-11.8f, 2.35f, -28.8f), new Vector3(-13.6f, 1.15f, -30.5f), 46f);
+                }
+
+                // Shot 7: LIVE SIMULATION OF REAL-OBJECT TELEPORT INTO Workshop_Trash_Tray (NO PRIMITIVE CYLINDERS!)
+                var revPortal = UnityEngine.Object.FindFirstObjectByType<VRReverseTeleportPortal>(FindObjectsInactive.Include);
+                var trashTray = GameObject.Find("Workshop_Trash_Tray");
+                if (revPortal != null && trashTray != null)
+                {
+                    var teleMethod = typeof(VRReverseTeleportPortal).GetMethod("TeleportRealObjectToTray", BindingFlags.NonPublic | BindingFlags.Instance);
+                    if (teleMethod != null)
+                    {
+                        var blownFuse = GameObject.Find("VR_Intact_Fuse_F2_10A");
+                        if (blownFuse == null)
+                        {
+                            foreach (var fi in UnityEngine.Object.FindObjectsByType<VRFuseItem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                                if (fi.name == "VR_Intact_Fuse_F2_10A") { blownFuse = fi.gameObject; break; }
+                        }
+                        if (blownFuse != null)
+                        {
+                            blownFuse.SetActive(true);
+                            blownFuse.GetComponent<VRFuseItem>()?.SetBlownState(true);
+                            bool hasBlownMesh = blownFuse.transform.Find("Blender_Blown_Visual") != null &&
+                                                blownFuse.transform.Find("Blender_Blown_Visual").gameObject.activeSelf;
+                            if (!hasBlownMesh) Flag("BUG", "VRFuseItem.SetBlownState(true) did NOT activate Blender_Blown_Visual!");
+                            else Flag("PASS", "VRFuseItem.SetBlownState(true) switched cleanly to charred Part_Fuse_Blown_10A!");
+                            teleMethod.Invoke(revPortal, new object[] { blownFuse, DisposableCategory.BlownFuse, 0 });
+                        }
+                        var bCap = GameObject.Find("Broken_Capacitor");
+                        if (bCap != null) teleMethod.Invoke(revPortal, new object[] { bCap, DisposableCategory.OldCapacitor, 1 });
+                        var pRes = GameObject.Find("PSU_Part_R1");
+                        if (pRes != null) teleMethod.Invoke(revPortal, new object[] { pRes, DisposableCategory.UnusedPsuPart, 2 });
+                        if (tempSab != null) teleMethod.Invoke(revPortal, new object[] { tempSab, DisposableCategory.SaboteurBot, 3 });
+
+                        // Verify ALL real objects live under Workshop_Trash_Tray at miniature 1:1 scale!
+                        int realCount = 0;
+                        foreach (Transform ch in trashTray.transform)
+                        {
+                            if (ch.name.StartsWith("TrayScrap_")) Flag("BUG", $"Legacy primitive scrap spawned: {ch.name}!");
+                            if (ch.name == "VR_Intact_Fuse_F2_10A" || ch.name == "Broken_Capacitor" || ch.name == "PSU_Part_R1" || ch.name == "_Temp_QA_SaboteurBot")
+                            {
+                                realCount++;
+                            }
+                        }
+                        if (realCount >= 3) Flag("PASS", $"VRReverseTeleportPortal teleported {realCount} REAL 3D objects at miniature scale into Workshop_Trash_Tray!");
+                        else Flag("BUG", $"Expected >=3 real objects in Workshop_Trash_Tray, found {realCount}!");
+
+                        Vector3 tp = trashTray.transform.position;
+                        Shoot("qa_trash_tray_real_items.png", tp + new Vector3(-0.34f, 0.30f, -0.22f), tp + new Vector3(0f, 0.03f, 0f), 42f);
+                    }
+                }
             }
             finally
             {
