@@ -70,6 +70,8 @@ namespace MicroRepair.VR
         private Material _handleMat;
         private bool _handleEmissionEnabled;
         private bool _isDismantled;
+        private float _dismantleReadyTime = -10f;
+        private bool _waitHandReleaseForDismantle;
         private static readonly int HandleEmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public WinchPhase Phase => _phase;
@@ -144,11 +146,19 @@ namespace MicroRepair.VR
                         _handleMat.SetColor(HandleEmissionColorId, new Color(0.18f, 0.88f, 1.0f) * pulse);
                     }
                 }
-                bool vrGrab = (crankGrabbable != null && crankGrabbable.BeingHeld) || GetActiveCrankGrabber() != null;
-                bool pcPress = CanOperateFromPc() && WasEKeyPressedThisFrame();
-                if (vrGrab || pcPress)
+                Grabber activeDismantleGrab = GetActiveCrankGrabber();
+                bool anyGrab = (crankGrabbable != null && crankGrabbable.BeingHeld) || activeDismantleGrab != null;
+                if (_waitHandReleaseForDismantle)
                 {
-                    DismantleWinch();
+                    if (!anyGrab) _waitHandReleaseForDismantle = false;
+                }
+                else if (Time.unscaledTime >= _dismantleReadyTime)
+                {
+                    bool pcPress = CanOperateFromPc() && WasEKeyPressedThisFrame();
+                    if (anyGrab || pcPress)
+                    {
+                        DismantleWinch();
+                    }
                 }
                 return;
             }
@@ -576,6 +586,9 @@ namespace MicroRepair.VR
             _phase = WinchPhase.Completed;
             _hoistProgress = 1f;
             _lowerProgress = 1f;
+            _dismantleReadyTime = Time.unscaledTime + 0.65f;
+            _waitHandReleaseForDismantle = true;
+            _proximityCrankGrabber = null;
 
             if (_ramTransform != null)
             {

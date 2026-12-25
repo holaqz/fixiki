@@ -217,8 +217,22 @@ namespace MicroRepair.VR
                     if (g == null || !g.gameObject.activeInHierarchy || g.HoldingItem) continue;
                     if (!IsGrabberHoldingButton(g)) continue;
 
-                    if (Vector3.Distance(g.transform.position, handleTransform.position) <= handleGrabRadius)
+                    float dHandle = Vector3.Distance(g.transform.position, handleTransform.position);
+                    if (dHandle <= handleGrabRadius)
                     {
+                        // Yield priority to nearby Supply Latches so relatching a closed capsule door never yanks the door open
+                        bool closerToLatch = false;
+                        var latches = GetComponentsInChildren<VRSupplyLatch>(false);
+                        for (int li = 0; li < latches.Length; li++)
+                        {
+                            if (latches[li] != null && Vector3.Distance(g.transform.position, latches[li].transform.position) < dHandle)
+                            {
+                                closerToLatch = true;
+                                break;
+                            }
+                        }
+                        if (closerToLatch) continue;
+
                         Vector3 toHand = g.transform.position - hingePivot.position;
                         float handPhi = Mathf.Atan2(-Vector3.Dot(toHand, closedFwd), Vector3.Dot(toHand, closedRight)) * Mathf.Rad2Deg;
                         _activePullGrabber = g;

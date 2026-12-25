@@ -86,7 +86,7 @@ namespace MicroRepair.VR
 
             var mgr = PCRepairGameManager.Instance;
             bool running = mgr != null && mgr.IsSystemRunning;
-            bool ready = mgr != null && mgr.AllRepairsComplete && !mgr.IsPowerCut;
+            bool ready = mgr != null && mgr.CriticalRepairsComplete && mgr.IsCaseCleanedOut && !mgr.IsPowerCut;
 
             Color c = running
                 ? new Color(0.15f, 1.0f, 0.35f)

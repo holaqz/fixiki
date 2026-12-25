@@ -629,7 +629,8 @@ namespace MicroRepair.VR
                     rb.constraints = RigidbodyConstraints.None;
                     rb.isKinematic = false;
                     rb.useGravity = true;
-                    rb.linearVelocity = impulse;
+                    // On narrow high GPU balcony (FloorIndex == 1), drop gently so stolen plugs are never flung into the abyss
+                    rb.linearVelocity = (_floorIndex == 1) ? Vector3.zero : impulse;
                     rb.angularVelocity = Vector3.zero;
                 }
             }
@@ -736,6 +737,18 @@ namespace MicroRepair.VR
 
                 if (insideCapsule)
                 {
+                    // If the bot recovered on the high upper shelf of an open capsule, hop cleanly onto the floor outside
+                    Vector3 lpNow = capsule.transform.InverseTransformPoint(transform.position);
+                    if (lpNow.y > 0.6f)
+                    {
+                        Vector3 floorOut = capsule.transform.TransformPoint(new Vector3(0f, 0.05f, -1.65f));
+                        if (_graph != null && _graph.TrySampleGround(floorOut + Vector3.up * 1.2f, 3.5f, _graph.WalkableMask, transform, out Vector3 fg, floorOut.y, 1.2f))
+                        {
+                            floorOut.y = fg.y;
+                        }
+                        transform.position = floorOut;
+                        upright = floorOut;
+                    }
                     capsuleExitPos.y = upright.y;
                     if (_graph != null && _graph.TrySampleGround(capsuleExitPos + Vector3.up * 1.2f, 3.2f, _graph.WalkableMask, transform, out Vector3 eg, upright.y, 0.9f))
                     {

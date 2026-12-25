@@ -107,16 +107,39 @@ namespace MicroRepair.VR
         public Vector3 ProbeContactPosition => probeContact != null ? probeContact.position : transform.position;
         public VRFuseItem IntactRemovableFuse => intactRemovableFuse;
 
+        private bool IsFuseShieldAccessible()
+        {
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr == null || mgr.PsuQuestManager == null) return true;
+            return mgr.PsuQuestManager.IsFuseShieldOpened;
+        }
+
         // IFingerProbeTarget
-        public bool CanBeFingerProbed => gameObject.activeInHierarchy && _state != FuseSlotState.Empty;
+        public bool CanBeFingerProbed => gameObject.activeInHierarchy && _state != FuseSlotState.Empty && IsFuseShieldAccessible();
         public bool RequiresPowerOffToProbe => true;
-        public Vector3 ProbeContactA => ProbeContactPosition;
-        public Vector3 ProbeContactB => transform.TransformPoint(new Vector3(0f, -0.38f, 0.08f));
-        public float FingerProbeRadius => 0.16f;
+        public Vector3 ProbeContactA => _clipTop != null ? _clipTop.position : ProbeContactPosition;
+        public Vector3 ProbeContactB => _clipBottom != null ? _clipBottom.position : transform.TransformPoint(new Vector3(0f, -0.24f, 0.08f));
+        public float FingerProbeRadius => 0.18f;
 
         public void OnFingerProbeComplete(out string pomagatorFace, out Color feedbackColor, out bool isFaulty, out string statusMessage)
         {
             ProbeWithMultimeter(out bool isBlown, out int amps);
+            if (_state == FuseSlotState.HalfSeated && _installedItem != null && !_installedItem.IsBlown)
+            {
+                isFaulty = true;
+                pomagatorFace = "НЕ ДОЖ.";
+                feedbackColor = new Color(1.0f, 0.72f, 0.15f);
+                statusMessage = $"{slotLabel}: {_installedItem.NominalAmps}A не дожат до щелчка!";
+                return;
+            }
+            if (_state == FuseSlotState.ReplacedWrong && _installedItem != null && !_installedItem.IsBlown)
+            {
+                isFaulty = true;
+                pomagatorFace = $"{_installedItem.NominalAmps}A ≠ {requiredAmps}A";
+                feedbackColor = new Color(1.0f, 0.58f, 0.12f);
+                statusMessage = $"{slotLabel}: неверный номинал ({_installedItem.NominalAmps}A, нужен {requiredAmps}A)!";
+                return;
+            }
             isFaulty = isBlown;
             if (isBlown)
             {
@@ -134,8 +157,8 @@ namespace MicroRepair.VR
 
         public float GetDistanceToFuseContacts(Vector3 worldPoint)
         {
-            Vector3 top = ProbeContactPosition;
-            Vector3 bot = transform.TransformPoint(new Vector3(0f, -0.38f, 0.08f));
+            Vector3 top = ProbeContactA;
+            Vector3 bot = ProbeContactB;
             Vector3 ab = top - bot;
             float lenSq = ab.sqrMagnitude;
             if (lenSq < 0.0001f) return Vector3.Distance(worldPoint, top);
@@ -322,13 +345,14 @@ namespace MicroRepair.VR
 
         public void ProbeWithMultimeter(out bool isBlown, out int amps)
         {
-            amps = requiredAmps;
+            amps = _installedItem != null ? _installedItem.NominalAmps : requiredAmps;
             bool wiggling = _state == FuseSlotState.BlownWigglingX ||
                             _state == FuseSlotState.BlownWigglingZ ||
                             _state == FuseSlotState.BlownReadyToPull;
+            bool installedBlown = _installedItem != null && _installedItem.IsBlown;
             isBlown = _state == FuseSlotState.BlownSeated ||
                       (wiggling && !_extractingIntact) ||
-                      _state == FuseSlotState.ReplacedWrong ||
+                      installedBlown ||
                       _state == FuseSlotState.Empty;
             if (isBlown) IsDiagnosed = true;
             RefreshVisuals();
@@ -445,6 +469,12 @@ namespace MicroRepair.VR
 
         private void UpdateWiggleExtraction()
         {
+            if (!IsFuseShieldAccessible())
+            {
+                if (blownFuseGrabbable != null && blownFuseGrabbable.BeingHeld) blownFuseGrabbable.DropItem(false, true);
+                _hasVrSample = false;
+                return;
+            }
             bool vrHeld = blownFuseGrabbable != null && blownFuseGrabbable.BeingHeld;
             bool pcActive = !vrHeld && IsPcOperatingThisSlot();
 
@@ -801,7 +831,7 @@ namespace MicroRepair.VR
 
         private void UpdateClipInsertion()
         {
-            if (Time.unscaledTime < _snapCooldownUntil)
+            if (!IsFuseShieldAccessible() || Time.unscaledTime < _snapCooldownUntil)
             {
                 _dwellCandidate = null;
                 _dwellTimer = 0f;
@@ -984,6 +1014,7 @@ namespace MicroRepair.VR
 
         private void UpdateHalfSeatedInteraction()
         {
+            if (!IsFuseShieldAccessible()) return;
             if (_installedItem == null)
             {
                 _state = FuseSlotState.Empty;
@@ -1307,6 +1338,14 @@ namespace MicroRepair.VR
 
         private void UpdateSeatedFuseRemoval()
         {
+            if (!IsFuseShieldAccessible())
+            {
+                if (_installedItem != null && _installedItem.Grabbable != null && _installedItem.Grabbable.BeingHeld)
+                {
+                    _installedItem.Grabbable.DropItem(false, true);
+                }
+                return;
+            }
             if (_installedItem == null)
             {
                 _state = FuseSlotState.Empty;
@@ -1344,7 +1383,7 @@ namespace MicroRepair.VR
                 return;
             }
 
-            ReleaseSeatedFuse(pcEject);
+            ReleaseSeatedFuse(pushForward: pcEject, forceDropFromHand: !(vrGrabbed && !pcEject));
         }
 
         public bool SabotageYankFuse(out VRFuseItem yankedFuse)
@@ -1352,17 +1391,17 @@ namespace MicroRepair.VR
             yankedFuse = null;
             if (!CanBeSabotaged) return false;
             yankedFuse = _installedItem;
-            ReleaseSeatedFuse(pushForward: true);
+            ReleaseSeatedFuse(pushForward: true, forceDropFromHand: true);
             _snapCooldownUntil = Time.unscaledTime + 2.0f;
             PCRepairGameManager.Instance?.NotifyRepairProgress($"Саботажник выдернул предохранитель {slotLabel}!", true);
             return yankedFuse != null;
         }
 
-        private void ReleaseSeatedFuse(bool pushForward)
+        private void ReleaseSeatedFuse(bool pushForward, bool forceDropFromHand = true)
         {
             if (_installedItem != null)
             {
-                if (_installedItem.Grabbable != null && _installedItem.Grabbable.BeingHeld)
+                if (forceDropFromHand && _installedItem.Grabbable != null && _installedItem.Grabbable.BeingHeld)
                 {
                     _installedItem.Grabbable.DropItem(false, true);
                 }
@@ -1382,14 +1421,18 @@ namespace MicroRepair.VR
                 var rb = _installedItem.GetComponent<Rigidbody>();
                 if (rb != null)
                 {
+                    bool heldInHand = _installedItem.Grabbable != null && _installedItem.Grabbable.BeingHeld;
                     if (!rb.isKinematic)
                     {
                         rb.linearVelocity = Vector3.zero;
                         rb.angularVelocity = Vector3.zero;
                     }
                     rb.constraints = RigidbodyConstraints.None;
-                    rb.isKinematic = false;
-                    rb.useGravity = true;
+                    if (!heldInHand)
+                    {
+                        rb.isKinematic = false;
+                        rb.useGravity = true;
+                    }
                 }
                 _installedItem = null;
             }

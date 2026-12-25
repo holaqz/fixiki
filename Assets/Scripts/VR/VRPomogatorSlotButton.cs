@@ -48,7 +48,8 @@ namespace MicroRepair.VR
             if (ownerPomogator == null || other == null) return;
             if (!IsHandCollider(other, out _)) return;
 
-            if (isMenuToggle)
+            // Only open via drone body touch when menu is closed; prevents accidental dismissal while reaching across 3D tool slots
+            if (isMenuToggle && !ownerPomogator.IsMenuOpen)
             {
                 Activate();
             }

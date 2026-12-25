@@ -7,6 +7,7 @@ namespace MicroRepair.VR
     /// Portable flashlight for darkened sealed-PC interiors.
     /// Can be held in hand or mounted on the player's shoulder/headlamp (F toggles beam, G or A/X mounts).
     /// </summary>
+    [DefaultExecutionOrder(-10)]
     public class VRFlashlightTool : MonoBehaviour
     {
         [Header("Flashlight Components")]
@@ -67,6 +68,19 @@ namespace MicroRepair.VR
 
         public bool IsLightOn => _isLightOn;
         public bool IsShoulderMounted => _isShoulderMounted;
+
+        /// <summary>
+        /// True when the flashlight is currently inside the player's above-head headlamp mount catch zone.
+        /// Used by VRPomogator so releasing the flashlight to head-mount is never swallowed by drone auto-stow.
+        /// </summary>
+        public bool IsInHeadMountCatchZone()
+        {
+            if (!_wasSmallDarkMode || _isShoulderMounted || Time.unscaledTime < _remountBlockedUntil) return false;
+            Camera cam = Camera.main;
+            if (cam == null) return false;
+            Vector3 slotWorld = cam.transform.TransformPoint(headMountZoneLocalCenter);
+            return Vector3.Distance(transform.position, slotWorld) <= headMountCatchRadius + 0.05f;
+        }
 
         private void Awake()
         {

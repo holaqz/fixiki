@@ -119,8 +119,9 @@ namespace MicroRepair.VR
             if (_isCompleted) return;
             _isCompleted = true;
 
-            if (macroSnapZone != null && macroRamStick != null && macroSnapZone.HeldItem == null)
+            if (!_isSealedBlocked && macroSnapZone != null && macroRamStick != null && macroSnapZone.HeldItem == null)
             {
+                macroRamStick.gameObject.SetActive(true);
                 macroSnapZone.enabled = true;
                 macroSnapZone.GrabGrabbable(macroRamStick);
             }

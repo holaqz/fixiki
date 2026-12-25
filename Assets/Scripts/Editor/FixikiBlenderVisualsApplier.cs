@@ -6,6 +6,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using BNG;
 using MicroRepair.VR;
 
 namespace MicroRepair.Editor
@@ -1187,6 +1188,12 @@ namespace MicroRepair.Editor
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Gold.mat",          0.94f, 0.84f, true);
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_AmberBus.mat",      0.82f, 0.72f, true);
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_BlueBus.mat",       0.82f, 0.72f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Copper.mat",        0.90f, 0.72f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_LedOff.mat",        0.10f, 0.72f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_OrbMain.mat",       0.08f, 0.82f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_OrbBlue.mat",       0.08f, 0.82f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_OrbAmber.mat",      0.08f, 0.82f, true);
+            PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_TestBtn.mat",       0.12f, 0.68f, true);
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Stab_Glass.mat",         0.06f, 0.94f, false);
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LidGlass.mat",    0.05f, 0.94f, false);
             PolishMat("Assets/Materials/PsuOverhaul/Mat_Supply_LatchOrange.mat", 0.12f, 0.64f, true);
@@ -1296,6 +1303,14 @@ namespace MicroRepair.Editor
                             EditorUtility.SetDirty(doorFrameRend);
                         }
                         AssignSerializedRenderer(cap.GetComponent<VRHingedDoor>(), "handleRenderer", FindChildRenderer(doorInst, "Door_HandleGrip"));
+                        // Keep handle grab radius cleanly below 0.357m latch distance so relatching never yanks door open
+                        var hinged = cap.GetComponent<VRHingedDoor>();
+                        if (hinged != null)
+                        {
+                            var hso = new SerializedObject(hinged);
+                            var radProp = hso.FindProperty("handleGrabRadius");
+                            if (radProp != null) { radProp.floatValue = 0.22f; hso.ApplyModifiedProperties(); EditorUtility.SetDirty(hinged); }
+                        }
                     }
                 }
             }
@@ -1590,6 +1605,65 @@ namespace MicroRepair.Editor
                 {
                     AssignSerializedRenderer(gGo.GetComponent<VRGrappleAnchor>(), "ringRenderer", FindChildRenderer(gInst, "GrappleAnchor_GlowHalo"));
                     count++;
+                }
+
+                // Ensure active Upper L-Board anchor is properly targetable by VRGrappleHook (Layer 11 + SphereCollider)
+                if (gn == "Grapple_Anchor_Upper_LBoard")
+                {
+                    gGo.layer = 11;
+                    var sc = gGo.GetComponent<SphereCollider>();
+                    if (sc == null) sc = gGo.AddComponent<SphereCollider>();
+                    sc.isTrigger = true;
+                    sc.center = Vector3.zero;
+                    sc.radius = 0.95f;
+                    EditorUtility.SetDirty(gGo);
+                }
+            }
+
+            // 9b. Clean Under_GPU_Cobweb_Barrier.gatedAnchors so clearing cobwebs never resurrects disabled CPU_Cooler_Top anchor!
+            var cobBarrier = FindObjectEvenIfInactive("Under_GPU_Cobweb_Barrier");
+            if (cobBarrier != null)
+            {
+                var cb = cobBarrier.GetComponent<VRCobwebBarrier>();
+                if (cb != null)
+                {
+                    var cbSo = new SerializedObject(cb);
+                    var gaProp = cbSo.FindProperty("gatedAnchors");
+                    if (gaProp != null && gaProp.isArray)
+                    {
+                        for (int ai = gaProp.arraySize - 1; ai >= 0; ai--)
+                        {
+                            var obj = gaProp.GetArrayElementAtIndex(ai).objectReferenceValue as GameObject;
+                            if (obj != null && obj.name == "Grapple_Anchor_CPU_Cooler_Top")
+                            {
+                                gaProp.DeleteArrayElementAtIndex(ai);
+                            }
+                        }
+                        cbSo.ApplyModifiedProperties();
+                        EditorUtility.SetDirty(cb);
+                    }
+                }
+            }
+
+            // 9c. Fix VR_Tool_StarScrewdriver zero-gravity Rigidbody & VR_Tool_SolderingIron remote-grab self-burn!
+            var starTool = FindObjectEvenIfInactive("VR_Tool_StarScrewdriver");
+            if (starTool != null)
+            {
+                var sRb = starTool.GetComponent<Rigidbody>();
+                if (sRb != null && !sRb.useGravity)
+                {
+                    sRb.useGravity = true;
+                    EditorUtility.SetDirty(sRb);
+                }
+            }
+            var ironTool = FindObjectEvenIfInactive("VR_Tool_SolderingIron");
+            if (ironTool != null)
+            {
+                var iGrab = ironTool.GetComponent<Grabbable>();
+                if (iGrab != null && iGrab.GrabMechanic != GrabType.Snap)
+                {
+                    iGrab.GrabMechanic = GrabType.Snap;
+                    EditorUtility.SetDirty(iGrab);
                 }
             }
 
@@ -2310,6 +2384,37 @@ namespace MicroRepair.Editor
                     UnityEngine.Object.DestroyImmediate(sabCl);
                     if (pckCl != null) UnityEngine.Object.DestroyImmediate(pckCl);
                 }
+
+                // Stage 8 micro-models & hero repair parts studio showcase for defense presentation!
+                var stage8Items = new (string fbx, Vector3 pos, Vector3 euler, float scale)[]
+                {
+                    ("Part_Fuse_10A.fbx",          new Vector3(-0.78f, -0.02f, 0.00f), new Vector3(0f,  24f, 0f), 0.34f),
+                    ("Part_Fuse_Blown_10A.fbx",    new Vector3(-0.54f, -0.02f, 0.00f), new Vector3(0f, -20f, 0f), 0.34f),
+                    ("Part_Capacitor_Healthy.fbx", new Vector3(-0.26f, -0.06f, 0.02f), new Vector3(0f,  32f, 0f), 0.14f),
+                    ("Part_Capacitor_Broken.fbx",  new Vector3( 0.02f, -0.06f, 0.02f), new Vector3(0f, -26f, 0f), 0.14f),
+                    ("Part_GoldenTransistor.fbx",  new Vector3( 0.28f, -0.04f, 0.00f), new Vector3(0f,  25f, 0f), 0.42f),
+                    ("Part_PsuResistor.fbx",       new Vector3( 0.54f, -0.10f, -0.04f),new Vector3(12f, 35f, 0f), 0.40f),
+                    ("Part_PsuCapacitor.fbx",      new Vector3( 0.78f, -0.10f, 0.00f), new Vector3(0f, -30f, 0f), 0.40f),
+                    ("Part_DustClump_A.fbx",       new Vector3(-0.62f, -0.17f, -0.34f),new Vector3(0f,  15f, 0f), 0.24f),
+                    ("Part_MachineScrew.fbx",      new Vector3(-0.22f, -0.15f, -0.32f),new Vector3(28f, 18f, 0f), 0.48f),
+                    ("Part_GrappleAnchor.fbx",     new Vector3( 0.20f, -0.08f, -0.32f),new Vector3(0f,  18f, 0f), 0.26f),
+                    ("Part_CapsuleLatch.fbx",      new Vector3( 0.62f, -0.14f, -0.32f),new Vector3(12f, -32f,0f), 0.48f),
+                };
+                var s8Clones = new List<GameObject>();
+                foreach (var it in stage8Items)
+                {
+                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"{Stage2ModelsDir}/{it.fbx}");
+                    if (pf == null) continue;
+                    var cl = (GameObject)PrefabUtility.InstantiatePrefab(pf, stageRoot.transform);
+                    cl.transform.localPosition = it.pos;
+                    cl.transform.localRotation = Quaternion.Euler(it.euler);
+                    cl.transform.localScale = Vector3.one * it.scale;
+                    s8Clones.Add(cl);
+                }
+                camGo.transform.localPosition = new Vector3(0.0f, 0.46f, -2.15f);
+                camGo.transform.LookAt(stageRoot.transform.TransformPoint(new Vector3(0.0f, -0.06f, -0.10f)));
+                RenderCamera(cam, "unity_urp_stage8_models.png");
+                foreach (var cl in s8Clones) UnityEngine.Object.DestroyImmediate(cl);
 
                 UnityEngine.Object.DestroyImmediate(floorMat);
             }

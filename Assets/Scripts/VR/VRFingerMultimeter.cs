@@ -382,7 +382,7 @@ namespace MicroRepair.VR
 
                 float r = t is VRSaboteurBot
                     ? Mathf.Max(vrTouchRadius, Mathf.Min(0.45f, t.FingerProbeRadius))
-                    : Mathf.Min(Mathf.Max(vrTouchRadius, 0.11f), Mathf.Max(0.04f, t.FingerProbeRadius));
+                    : Mathf.Max(Mathf.Max(vrTouchRadius, 0.12f), t.FingerProbeRadius);
                 Vector3 a = t.ProbeContactA;
                 Vector3 b = t.ProbeContactB;
 

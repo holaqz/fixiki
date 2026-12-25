@@ -133,6 +133,7 @@ namespace MicroRepair.VR
 
         public void CancelGrapple()
         {
+            bool wasGrappling = _isGrappling;
             if (_isGrappling)
             {
                 StopAllCoroutines();
@@ -146,6 +147,10 @@ namespace MicroRepair.VR
             SetHoveredAnchor(null);
             HideAimLine();
             HideHookAndRope();
+            if (wasGrappling && screenFader != null)
+            {
+                screenFader.DoFadeOut();
+            }
         }
 
         /// <summary>
@@ -457,15 +462,17 @@ namespace MicroRepair.VR
             _hookGlowMat = new Material(litShader);
             SetMatColor(_hookGlowMat, new Color(0.62f, 0.64f, 0.67f, 1f), Color.black, 0.72f, 0.52f);
 
-            // Make the grappling cable itself plain non-glowing steel gray (override baked cyan scene material)
+            // Make the grappling cable clean matte steel gray (URP/Unlit so LineRenderer never renders pitch-black without normals!)
             if (ropeLine != null)
             {
-                _ropeMat = new Material(litShader);
-                SetMatColor(_ropeMat, new Color(0.32f, 0.34f, 0.37f, 1f), Color.black, 0.55f, 0.35f);
+                Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default") ?? litShader;
+                _ropeMat = new Material(unlitShader);
+                Color matteSteel = new Color(0.54f, 0.57f, 0.62f, 1f);
+                if (_ropeMat.HasProperty("_BaseColor")) _ropeMat.SetColor("_BaseColor", matteSteel);
+                if (_ropeMat.HasProperty("_Color")) _ropeMat.SetColor("_Color", matteSteel);
                 ropeLine.sharedMaterial = _ropeMat;
-                Color cableCol = new Color(0.75f, 0.77f, 0.80f, 1f);
-                ropeLine.startColor = cableCol;
-                ropeLine.endColor = cableCol;
+                ropeLine.startColor = matteSteel;
+                ropeLine.endColor = matteSteel;
                 ropeLine.startWidth = 0.016f;
                 ropeLine.endWidth = 0.012f;
             }

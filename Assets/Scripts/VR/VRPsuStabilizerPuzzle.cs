@@ -795,7 +795,7 @@ namespace MicroRepair.VR
                 int stopIdx = mainPathPoints.Length - 1;
                 if (eval.OpenAtSolder1) stopIdx = Mathf.Min(1, mainPathPoints.Length - 1);
                 else if (eval.ShortAtCap1) stopIdx = Mathf.Min(2, mainPathPoints.Length - 1);
-                else if (eval.OpenAtResMain || !eval.AfterResMain.Alive) stopIdx = Mathf.Min(3, mainPathPoints.Length - 1);
+                else if (eval.OpenAtResMain || !eval.AfterResMain.Alive) stopIdx = Mathf.Min(7, mainPathPoints.Length - 1);
 
                 pulseOrbMain.gameObject.SetActive(true);
                 for (int i = 0; i < stopIdx; i++)

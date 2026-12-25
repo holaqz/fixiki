@@ -91,6 +91,12 @@ namespace MicroRepair.VR
 
         private void Update()
         {
+            if (_permanentlyLocked)
+            {
+                UpdateRingVisual();
+                return;
+            }
+
             if (!IsOccupied)
             {
                 TryAutoSeatNearbyPart();

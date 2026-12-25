@@ -167,11 +167,11 @@ namespace MicroRepair.VR
                 return;
             }
 
-            if (!sealedOrder && IsRamLockedInside())
+            if (IsRamLockedInside())
             {
                 PCRepairGameManager.Instance?.NotifyRepairProgress(
-                    "ОЗУ уже внутри ПК — гарантийный заказ зафиксирован!", true);
-                ProceduralAudio.Instance.PlayClick();
+                    "ОЗУ уже установлена — режим заказа зафиксирован!", true);
+                if (ProceduralAudio.HasInstance) ProceduralAudio.Instance.PlayClick();
                 return;
             }
 

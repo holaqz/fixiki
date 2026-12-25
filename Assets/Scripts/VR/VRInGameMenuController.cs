@@ -379,11 +379,12 @@ namespace MicroRepair.VR
             flatFwd.Normalize();
 
             float safeDistance = distance;
-            if (Physics.SphereCast(cam.transform.position, 0.12f, flatFwd, out RaycastHit hit, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            int wallMask = Physics.DefaultRaycastLayers & ~(1 << 10); // Ignore Layer 10 (Grabbable items)
+            if (Physics.SphereCast(cam.transform.position, 0.12f, flatFwd, out RaycastHit hit, distance, wallMask, QueryTriggerInteraction.Ignore))
             {
                 if (hit.collider != null && !hit.transform.IsChildOf(cam.transform.root))
                 {
-                    safeDistance = Mathf.Clamp(hit.distance - 0.14f, 0.85f, distance);
+                    safeDistance = Mathf.Clamp(hit.distance - 0.14f, 0.38f, distance);
                 }
             }
 
@@ -396,7 +397,7 @@ namespace MicroRepair.VR
                 float lateral = (toTermFlat - flatFwd * proj).magnitude;
                 if (proj > 0.25f && proj < safeDistance + 0.15f && lateral < 0.72f && Mathf.Abs(toTerm.y) < 0.75f)
                 {
-                    safeDistance = Mathf.Clamp(proj - 0.14f, 0.72f, safeDistance);
+                    safeDistance = Mathf.Clamp(proj - 0.14f, 0.38f, safeDistance);
                 }
             }
 

@@ -151,10 +151,18 @@ namespace MicroRepair.VR
                         if (dAngle >= 2.0f && dAngle <= 90.0f)
                         {
                             AdvanceWrapDegrees(dAngle, VRHaptics.GetHoldingHand(tapeTool.Grabbable));
+                            _prevOrbitAngle = angle;
+                        }
+                        else if (dAngle > 90.0f)
+                        {
+                            _prevOrbitAngle = angle;
                         }
                     }
-                    _prevOrbitAngle = angle;
-                    _hasPrevAngle = true;
+                    else
+                    {
+                        _prevOrbitAngle = angle;
+                        _hasPrevAngle = true;
+                    }
                 }
 
                 DrawRibbon(center, tapePos);

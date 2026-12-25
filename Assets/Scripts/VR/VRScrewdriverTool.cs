@@ -26,7 +26,7 @@ namespace MicroRepair.VR
         [SerializeField] private float scrollStep = 0.14f;
 
         private bool _hasPrevRoll;
-        private float _prevRollDeg;
+        private Vector3 _prevUpAxis;
         private VRScrew[] _cachedScrews;
         private bool _playerCollisionsIgnored;
 
@@ -109,17 +109,39 @@ namespace MicroRepair.VR
 
             if (tipClose)
             {
-                float roll = transform.eulerAngles.z;
-                if (_hasPrevRoll)
+                // Measure local twist around the screwdriver's own shaft axis (gimbal-free, accumulates slow VR wrist rolls!)
+                Vector3 axis = transform.forward;
+                Vector3 curUp = Vector3.ProjectOnPlane(transform.up, axis);
+                if (curUp.sqrMagnitude > 0.0001f)
                 {
-                    float dRoll = Mathf.Abs(Mathf.DeltaAngle(_prevRollDeg, roll));
-                    if (dRoll > 0.5f)
+                    curUp.Normalize();
+                    if (_hasPrevRoll)
                     {
-                        delta += dRoll / 360f;
+                        Vector3 prevProj = Vector3.ProjectOnPlane(_prevUpAxis, axis);
+                        if (prevProj.sqrMagnitude > 0.0001f)
+                        {
+                            float dRoll = Mathf.Abs(Vector3.SignedAngle(prevProj.normalized, curUp, axis));
+                            if (dRoll >= 0.5f && dRoll <= 90f)
+                            {
+                                delta += dRoll / 360f;
+                                _prevUpAxis = curUp;
+                            }
+                            else if (dRoll > 90f)
+                            {
+                                _prevUpAxis = curUp;
+                            }
+                        }
+                        else
+                        {
+                            _prevUpAxis = curUp;
+                        }
+                    }
+                    else
+                    {
+                        _prevUpAxis = curUp;
+                        _hasPrevRoll = true;
                     }
                 }
-                _prevRollDeg = roll;
-                _hasPrevRoll = true;
 
                 if (InputBridge.Instance != null)
                 {

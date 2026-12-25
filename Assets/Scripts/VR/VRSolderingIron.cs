@@ -57,9 +57,12 @@ namespace MicroRepair.VR
                 return;
             }
 
-            // Enforce safe handle grip: reject holding shaft or hot metal tip
+            // Enforce safe handle grip only for manual Precise grabs (never false-burn Snap or remote-grabbing fly-in)
             Grabber primary = grabbable.GetPrimaryGrabber();
-            if (primary != null && !IsGrabPositionSafe(primary.transform.position))
+            if (primary != null &&
+                grabbable.GrabMechanic == GrabType.Precise &&
+                !grabbable.RemoteGrabbing &&
+                !IsGrabPositionSafe(primary.transform.position))
             {
                 TriggerHotTipBurn(primary.HandSide, primary.transform.position);
                 StopHeatingActive();

@@ -497,9 +497,24 @@ namespace MicroRepair
                 brokenCapacitorObject.SetActive(true);
                 brokenCapacitorObject.transform.localRotation = Quaternion.Euler(8f, 0f, 14f);
                 var r = brokenCapacitorObject.GetComponent<Renderer>();
-                if (r != null && r.material != null)
+                if (r != null && r.enabled && r.material != null)
                 {
                     r.material.color = new Color(0.14f, 0.12f, 0.11f);
+                }
+
+                // Also visibly char and bulge the stylized Blender_Hero_Visual on polarity blowout
+                Transform heroVis = brokenCapacitorObject.transform.Find("Blender_Hero_Visual");
+                if (heroVis != null)
+                {
+                    heroVis.localScale = new Vector3(1.10f, 1.16f, 1.10f);
+                    var mpb = new MaterialPropertyBlock();
+                    Color charred = new Color(0.16f, 0.13f, 0.12f, 1f);
+                    mpb.SetColor("_BaseColor", charred);
+                    mpb.SetColor("_Color", charred);
+                    foreach (var hr in heroVis.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (hr != null && hr.enabled) hr.SetPropertyBlock(mpb);
+                    }
                 }
             }
 

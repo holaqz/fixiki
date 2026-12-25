@@ -59,6 +59,9 @@ namespace MicroRepair.VR
         private bool _isMenuOpen;
         private bool[] _wasHeld;
         private bool[] _usedByPlayer;
+        private float[] _blockStowUntil;
+        private bool _prevLeftGripHigh;
+        private bool _prevRightGripHigh;
         private Coroutine _activeLaunchRoutine;
         private Coroutine _screenFlashRoutine;
         private Grabbable _currentlyLaunchedTool;
@@ -552,6 +555,7 @@ namespace MicroRepair.VR
             int len = toolSlots != null ? toolSlots.Length : 0;
             _wasHeld = new bool[len];
             _usedByPlayer = new bool[len];
+            _blockStowUntil = new float[len];
             for (int i = 0; i < len; i++)
             {
                 if (toolSlots[i] == null) continue;
@@ -605,11 +609,16 @@ namespace MicroRepair.VR
                     PCRepairGameManager.Instance?.NotifyRepairProgress($"Помогатор запомнил: {slot.displayName} ✓");
                 }
 
-                // Stow unlocked tool when dropped right beside Pomogator body (skip head-mounted flashlight)
+                // Stow unlocked tool when dropped right beside Pomogator body (skip head-mounted flashlight & fresh direct grabs)
                 if (slot.isUnlocked && _wasHeld[i] && !held && slot.grabbable != _currentlyLaunchedTool)
                 {
+                    if (_blockStowUntil != null && i < _blockStowUntil.Length && Time.unscaledTime < _blockStowUntil[i])
+                    {
+                        _wasHeld[i] = false;
+                        continue;
+                    }
                     var flMounted = slot.grabbable.GetComponent<VRFlashlightTool>();
-                    if (flMounted != null && flMounted.IsShoulderMounted)
+                    if (flMounted != null && (flMounted.IsShoulderMounted || flMounted.IsInHeadMountCatchZone()))
                     {
                         _wasHeld[i] = false;
                         continue;
@@ -927,6 +936,10 @@ namespace MicroRepair.VR
                 ToggleMenu();
             }
 
+            // Track high-threshold analog grip edges every frame so VR direct grab only triggers above Grabber.ReleaseGripAmount
+            bool leftGripEdge = SampleHighGripEdge(ControllerHand.Left, _leftGrabber);
+            bool rightGripEdge = SampleHighGripEdge(ControllerHand.Right, _rightGrabber);
+
             if (!_isMenuOpen) return;
 
             bool xrActive = UnityEngine.XR.XRSettings.isDeviceActive;
@@ -946,8 +959,10 @@ namespace MicroRepair.VR
             // Grace period prevents the press that opened the menu from immediately grabbing a slot
             if (Time.unscaledTime - _menuOpenedTime < menuOpenGraceSeconds) return;
 
-            // VR direct physical grab ONLY: empty hand reaching onto a 3D tool model + Grip button
-            if (_vrHoveredSlot >= 0 && _vrHoverGrabber != null && !_vrHoverGrabber.HoldingItem && WasVrGripPressed(_vrHoverHand))
+            // VR direct physical grab ONLY: empty hand reaching onto a 3D tool model + firm Grip press
+            bool vrGripFirmlyPressed = (_vrHoverHand == ControllerHand.Left && leftGripEdge) ||
+                                       (_vrHoverHand == ControllerHand.Right && rightGripEdge);
+            if (_vrHoveredSlot >= 0 && _vrHoverGrabber != null && !_vrHoverGrabber.HoldingItem && vrGripFirmlyPressed)
             {
                 GrabToolDirectlyIntoHand(_vrHoveredSlot, _vrHoverGrabber);
                 return;
@@ -1104,10 +1119,14 @@ namespace MicroRepair.VR
                 rb.linearVelocity = Vector3.zero;
                 rb.angularVelocity = Vector3.zero;
             }
-            _pendingGravityRestore.Remove(g);
+            if (!_pendingGravityRestore.Contains(g))
+            {
+                _pendingGravityRestore.Add(g);
+            }
 
             grabber.GrabGrabbable(g);
             if (_wasHeld != null && index < _wasHeld.Length) _wasHeld[index] = true;
+            if (_blockStowUntil != null && index < _blockStowUntil.Length) _blockStowUntil[index] = Time.unscaledTime + 0.65f;
 
             EmitFx(slotWorldPos, flashSuccessColor);
             ProceduralAudio.Instance.PlayClick();
@@ -1413,11 +1432,25 @@ namespace MicroRepair.VR
                 : r.transform;
         }
 
-        private static bool WasVrGripPressed(ControllerHand hand)
+        private bool SampleHighGripEdge(ControllerHand hand, Grabber grabber)
         {
             if (InputBridge.Instance == null) return false;
-            if (hand == ControllerHand.Right) return InputBridge.Instance.RightGripDown;
-            if (hand == ControllerHand.Left) return InputBridge.Instance.LeftGripDown;
+            float releaseThresh = grabber != null ? grabber.ReleaseGripAmount : 0.5f;
+            float firmThresh = Mathf.Clamp(Mathf.Max(0.72f, releaseThresh + 0.20f), 0.55f, 0.92f);
+            if (hand == ControllerHand.Left)
+            {
+                bool high = InputBridge.Instance.LeftGrip >= firmThresh;
+                bool edge = high && !_prevLeftGripHigh;
+                _prevLeftGripHigh = high;
+                return edge;
+            }
+            if (hand == ControllerHand.Right)
+            {
+                bool high = InputBridge.Instance.RightGrip >= firmThresh;
+                bool edge = high && !_prevRightGripHigh;
+                _prevRightGripHigh = high;
+                return edge;
+            }
             return false;
         }
 

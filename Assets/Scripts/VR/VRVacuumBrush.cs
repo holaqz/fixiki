@@ -129,6 +129,16 @@ namespace MicroRepair.VR
             }
         }
 
+        private void OnTriggerStay(Collider other)
+        {
+            if (grabbable == null || !grabbable.BeingHeld) return;
+            var dust = other.GetComponentInParent<DustPile>();
+            if (dust != null && !dust.IsCleaned && !_dustInZone.Contains(dust))
+            {
+                _dustInZone.Add(dust);
+            }
+        }
+
         private void OnTriggerExit(Collider other)
         {
             var dust = other.GetComponentInParent<DustPile>();
