@@ -361,7 +361,7 @@ namespace MicroRepair.VR
                 {
                     PlaceCargoLocked(fg, beaconFlagMountPoint);
                 }
-                else
+                else if (!beaconFlag.IsPlanted && !beaconFlag.IsLockedByTeleport)
                 {
                     UnlockCargo(fg);
                 }

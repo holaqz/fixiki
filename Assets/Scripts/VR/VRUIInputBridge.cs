@@ -147,10 +147,14 @@ namespace MicroRepair.VR
             BindPointersAndCanvases();
         }
 
+        private float _nextPointerBindTime;
+        private readonly List<Selectable> _selectableScratch = new List<Selectable>(32);
+
         private void Update()
         {
-            if (!_pointersBound)
+            if (!_pointersBound && Time.unscaledTime >= _nextPointerBindTime)
             {
+                _nextPointerBindTime = Time.unscaledTime + 0.5f;
                 BindPointersAndCanvases();
             }
 
@@ -235,10 +239,20 @@ namespace MicroRepair.VR
             }
         }
 
+        private bool HasAnyActiveRegisteredCanvas()
+        {
+            for (int i = 0; i < _registeredCanvases.Count; i++)
+            {
+                Canvas c = _registeredCanvases[i];
+                if (c != null && c.gameObject.activeInHierarchy && c.enabled) return true;
+            }
+            return false;
+        }
+
         private void UpdateVrHandSwitch()
         {
             if (_vrUiSystem == null || InputBridge.Instance == null) return;
-            if (!AlwaysShowActivePointer) return;
+            if (!AlwaysShowActivePointer && !HasAnyActiveRegisteredCanvas()) return;
 
             if (_leftPointer != null && InputBridge.Instance.LeftTriggerDown && _vrUiSystem.SelectedHand != ControllerHand.Left)
             {
@@ -328,12 +342,13 @@ namespace MicroRepair.VR
                 if (!canvasRt.rect.Contains(new Vector2(hitLocal.x, hitLocal.y))) continue;
 
                 // Pick topmost active Selectable (Button/Slider/Toggle) whose rect contains hitWorld
-                var selectables = c.GetComponentsInChildren<Selectable>(false);
+                _selectableScratch.Clear();
+                c.GetComponentsInChildren<Selectable>(false, _selectableScratch);
                 Selectable localBest = null;
                 int bestHierarchyScore = -1;
-                for (int s = 0; s < selectables.Length; s++)
+                for (int s = 0; s < _selectableScratch.Count; s++)
                 {
-                    Selectable sel = selectables[s];
+                    Selectable sel = _selectableScratch[s];
                     if (sel == null || !sel.IsInteractable() || !sel.gameObject.activeInHierarchy) continue;
 
                     RectTransform srt = sel.transform as RectTransform;

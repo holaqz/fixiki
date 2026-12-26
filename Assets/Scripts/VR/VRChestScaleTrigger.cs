@@ -22,6 +22,8 @@ namespace MicroRepair.VR
         [SerializeField] private float triggerCooldown = 1.0f;
 
         private readonly List<Grabber> _grabbers = new List<Grabber>();
+        private VRInGameMenuController _cachedMenu;
+        private VRPomogator _cachedPomogator;
         private bool _leftInside;
         private bool _rightInside;
         private float _lastTriggerTime = -10f;
@@ -74,16 +76,16 @@ namespace MicroRepair.VR
 
         private void EvaluateHandPresenceAndInput()
         {
-            var menu = FindFirstObjectByType<VRInGameMenuController>();
-            if (menu != null && (menu.IsPauseOpen || menu.IsCompleteOverlayOpen))
+            if (_cachedMenu == null) _cachedMenu = FindFirstObjectByType<VRInGameMenuController>();
+            if (_cachedMenu != null && (_cachedMenu.IsPauseOpen || _cachedMenu.IsCompleteOverlayOpen))
             {
                 if (_leftInside || _rightInside) UpdateVisual(false);
                 _leftInside = false;
                 _rightInside = false;
                 return;
             }
-            var pomo = FindFirstObjectByType<VRPomogator>();
-            if (pomo != null && pomo.IsMenuOpen)
+            if (_cachedPomogator == null) _cachedPomogator = FindFirstObjectByType<VRPomogator>();
+            if (_cachedPomogator != null && _cachedPomogator.IsMenuOpen)
             {
                 if (_leftInside || _rightInside) UpdateVisual(false);
                 _leftInside = false;

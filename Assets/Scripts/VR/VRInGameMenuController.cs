@@ -28,6 +28,7 @@ namespace MicroRepair.VR
         private Canvas _completeCanvas;
         private Text _completeRankText;
         private Text _completeScoreText;
+        private Text _completeBotsText;
         private Text _completeCoinsText;
         private Text _completeSkippedText;
 
@@ -37,6 +38,13 @@ namespace MicroRepair.VR
         private PCRepairGameManager _mgr;
         private bool _isPauseOpen;
         private bool _completionHandled;
+        private bool _hasCompletionSnapshot;
+        private int _snapScore;
+        private string _snapRank;
+        private int _snapCoins;
+        private int _snapTotalCoins;
+        private int _snapBotsDisposed;
+        private int _snapBotsSpawned;
         private float _lastToggleTime = -10f;
         private Coroutine _completeDelayRoutine;
 
@@ -184,13 +192,39 @@ namespace MicroRepair.VR
             if (_mgr == null) return;
             if (_completeCanvas == null) BuildCompleteCanvas();
 
-            _mgr.CalculateOrderScore(out int score, out string rank, out int coins, out int totalCoins);
+            int score, coins, totalCoins, botsDisposed, botsSpawned;
+            string rank;
+            if (_hasCompletionSnapshot)
+            {
+                score = _snapScore;
+                rank = _snapRank;
+                coins = _snapCoins;
+                totalCoins = _snapTotalCoins;
+                botsDisposed = _snapBotsDisposed;
+                botsSpawned = _snapBotsSpawned;
+            }
+            else
+            {
+                _mgr.CalculateOrderScore(out score, out rank, out coins, out totalCoins, out botsDisposed, out botsSpawned);
+            }
 
             var skipped = new List<string>();
             if (!_mgr.IsCobwebCleared) skipped.Add("паутина под GPU");
             if (!_mgr.IsRamLatchCleaned) skipped.Add("пыль у защёлки ОЗУ");
             if (!_mgr.IsUpperHeatsinkCleaned) skipped.Add("пыль на 2-м этаже");
             if (!_mgr.IsRamSeated) skipped.Add("ОЗУ");
+
+            var penalties = new List<string>();
+            if (_mgr.CapacitorExplosionCount > 0)
+            {
+                int dmg = _mgr.CapacitorExplosionCount * PCRepairGameManager.CapacitorExplosionPenalty;
+                penalties.Add($"взрыв конд. ×{_mgr.CapacitorExplosionCount} (−{dmg})");
+            }
+            if (_mgr.ElectricShockCount > 0)
+            {
+                int dmg = _mgr.ElectricShockCount * PCRepairGameManager.ElectricShockPenalty;
+                penalties.Add($"удар током ×{_mgr.ElectricShockCount} (−{dmg})");
+            }
 
             if (_completeRankText != null)
             {
@@ -201,13 +235,30 @@ namespace MicroRepair.VR
                     : VRMenuTheme.TextPrimary;
             }
             if (_completeScoreText != null) _completeScoreText.text = score > 100 ? $"100 / 100 (+{score - 100})" : $"{score} / 100";
+            if (_completeBotsText != null)
+            {
+                int botBonus = botsDisposed * PCRepairGameManager.SaboteurDisposeBonus;
+                _completeBotsText.text = botBonus > 0
+                    ? $"{botsDisposed} / {botsSpawned} (+{botBonus})"
+                    : $"{botsDisposed} / {botsSpawned}";
+                _completeBotsText.color = botsDisposed > 0 ? VRMenuTheme.AccentGreen : VRMenuTheme.TextMuted;
+            }
             if (_completeCoinsText != null) _completeCoinsText.text = $"{coins} / {totalCoins}";
             if (_completeSkippedText != null)
             {
-                _completeSkippedText.text = skipped.Count > 0
-                    ? $"Пропущено: {string.Join(", ", skipped)}"
-                    : "Все задачи выполнены полностью!";
-                _completeSkippedText.color = skipped.Count > 0 ? VRMenuTheme.AccentAmber : VRMenuTheme.AccentGreen;
+                if (skipped.Count == 0 && penalties.Count == 0)
+                {
+                    _completeSkippedText.text = "Все задачи выполнены без штрафов!";
+                    _completeSkippedText.color = VRMenuTheme.AccentGreen;
+                }
+                else
+                {
+                    var parts = new List<string>(2);
+                    if (penalties.Count > 0) parts.Add($"Штрафы: {string.Join(", ", penalties)}");
+                    if (skipped.Count > 0) parts.Add($"Пропущено: {string.Join(", ", skipped)}");
+                    _completeSkippedText.text = string.Join("\n", parts);
+                    _completeSkippedText.color = penalties.Count > 0 ? new Color(1.0f, 0.56f, 0.36f, 1f) : VRMenuTheme.AccentAmber;
+                }
             }
 
             ClosePauseMenu();
@@ -224,8 +275,9 @@ namespace MicroRepair.VR
             if (_mgr == null || _completionHandled || !_mgr.IsSystemRunning) return;
 
             _completionHandled = true;
-            _mgr.CalculateOrderScore(out int score, out string rank, out int coins, out _);
-            VRGameSession.Instance.RecordOrderCompletion(score, rank, coins);
+            _mgr.CalculateOrderScore(out _snapScore, out _snapRank, out _snapCoins, out _snapTotalCoins, out _snapBotsDisposed, out _snapBotsSpawned);
+            _hasCompletionSnapshot = true;
+            VRGameSession.Instance.RecordOrderCompletion(_snapScore, _snapRank, _snapCoins);
 
             if (_completeDelayRoutine != null) StopCoroutine(_completeDelayRoutine);
             _completeDelayRoutine = StartCoroutine(ShowCompleteAfterDelay(2.8f));
@@ -319,15 +371,19 @@ namespace MicroRepair.VR
             VRMenuTheme.CreateText(rankCard, "Lbl", "РАНГ", new Vector2(0f, 54f), new Vector2(200f, 28f), 18, VRMenuTheme.TextMuted, TextAnchor.MiddleCenter, FontStyle.Bold);
             _completeRankText = VRMenuTheme.CreateText(rankCard, "Val", "S", new Vector2(0f, -12f), new Vector2(200f, 108f), 84, VRMenuTheme.AccentAmber, TextAnchor.MiddleCenter, FontStyle.Bold);
 
-            var scoreCard = VRMenuTheme.CreatePanel(bg, "ScoreCard", new Vector2(128f, 128f), new Vector2(400f, 84f), VRMenuTheme.CardBg, VRMenuTheme.PanelBorder);
-            VRMenuTheme.CreateText(scoreCard, "Lbl", "Счёт", new Vector2(-80f, 0f), new Vector2(200f, 40f), 22, VRMenuTheme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            _completeScoreText = VRMenuTheme.CreateText(scoreCard, "Val", "100 / 100", new Vector2(96f, 0f), new Vector2(170f, 40f), 26, VRMenuTheme.AccentCyan, TextAnchor.MiddleRight, FontStyle.Bold);
+            var scoreCard = VRMenuTheme.CreatePanel(bg, "ScoreCard", new Vector2(128f, 147f), new Vector2(400f, 54f), VRMenuTheme.CardBg, VRMenuTheme.PanelBorder);
+            VRMenuTheme.CreateText(scoreCard, "Lbl", "Счёт", new Vector2(-92f, 0f), new Vector2(176f, 34f), 20, VRMenuTheme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            _completeScoreText = VRMenuTheme.CreateText(scoreCard, "Val", "100 / 100", new Vector2(88f, 0f), new Vector2(192f, 34f), 23, VRMenuTheme.AccentCyan, TextAnchor.MiddleRight, FontStyle.Bold);
 
-            var coinsCard = VRMenuTheme.CreatePanel(bg, "CoinsCard", new Vector2(128f, 34f), new Vector2(400f, 84f), VRMenuTheme.CardBg, VRMenuTheme.PanelBorder);
-            VRMenuTheme.CreateText(coinsCard, "Lbl", "Транзисторы", new Vector2(-80f, 0f), new Vector2(200f, 40f), 22, VRMenuTheme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            _completeCoinsText = VRMenuTheme.CreateText(coinsCard, "Val", "0 / 3", new Vector2(96f, 0f), new Vector2(170f, 40f), 26, VRMenuTheme.AccentAmber, TextAnchor.MiddleRight, FontStyle.Bold);
+            var botsCard = VRMenuTheme.CreatePanel(bg, "BotsCard", new Vector2(128f, 84f), new Vector2(400f, 54f), VRMenuTheme.CardBg, VRMenuTheme.PanelBorder);
+            VRMenuTheme.CreateText(botsCard, "Lbl", "Вредители", new Vector2(-92f, 0f), new Vector2(176f, 34f), 20, VRMenuTheme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            _completeBotsText = VRMenuTheme.CreateText(botsCard, "Val", "0 / 0", new Vector2(88f, 0f), new Vector2(192f, 34f), 23, VRMenuTheme.AccentGreen, TextAnchor.MiddleRight, FontStyle.Bold);
 
-            _completeSkippedText = VRMenuTheme.CreateText(bg, "Skipped", "Все задачи выполнены полностью!", new Vector2(0f, -54f), new Vector2(720f, 46f), 20, VRMenuTheme.AccentGreen, TextAnchor.MiddleCenter, FontStyle.Bold);
+            var coinsCard = VRMenuTheme.CreatePanel(bg, "CoinsCard", new Vector2(128f, 21f), new Vector2(400f, 54f), VRMenuTheme.CardBg, VRMenuTheme.PanelBorder);
+            VRMenuTheme.CreateText(coinsCard, "Lbl", "Транзисторы", new Vector2(-92f, 0f), new Vector2(176f, 34f), 20, VRMenuTheme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
+            _completeCoinsText = VRMenuTheme.CreateText(coinsCard, "Val", "0 / 3", new Vector2(88f, 0f), new Vector2(192f, 34f), 23, VRMenuTheme.AccentAmber, TextAnchor.MiddleRight, FontStyle.Bold);
+
+            _completeSkippedText = VRMenuTheme.CreateText(bg, "Skipped", "Все задачи выполнены без штрафов!", new Vector2(0f, -58f), new Vector2(740f, 68f), 18, VRMenuTheme.AccentGreen, TextAnchor.MiddleCenter, FontStyle.Bold);
 
             VRMenuTheme.CreateButton(bg, "Btn_Replay", "↻   ПРОЙТИ ЕЩЁ РАЗ", new Vector2(-176f, -156f), new Vector2(336f, 78f),
                 VRMenuTheme.AccentGreen, VRMenuTheme.AccentGreenHover, new Color(0.03f, 0.10f, 0.05f, 1f), 23, () => VRGameSession.Instance.RestartCurrentOrder());

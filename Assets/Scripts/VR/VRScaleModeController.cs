@@ -177,7 +177,7 @@ namespace MicroRepair.VR
                 _isTransitioning = false;
             }
 
-            _grappleHook?.CancelGrapple();
+            if (_grappleHook != null) _grappleHook.CancelGrapple();
             ReleaseHeldItems();
             ApplyTeleportImmediate(targetMode);
             if (screenFader != null)
@@ -193,8 +193,8 @@ namespace MicroRepair.VR
                 return;
             }
 
-            var menu = FindFirstObjectByType<VRInGameMenuController>();
-            if (menu != null && (menu.IsPauseOpen || menu.IsCompleteOverlayOpen))
+            if (_inGameMenu == null) _inGameMenu = FindFirstObjectByType<VRInGameMenuController>();
+            if (_inGameMenu != null && (_inGameMenu.IsPauseOpen || _inGameMenu.IsCompleteOverlayOpen))
             {
                 return;
             }
@@ -211,7 +211,7 @@ namespace MicroRepair.VR
                 return;
             }
 
-            _grappleHook?.CancelGrapple();
+            if (_grappleHook != null) _grappleHook.CancelGrapple();
             _lastSwitchTime = Time.unscaledTime;
             StartCoroutine(SwitchRoutine(targetMode));
         }

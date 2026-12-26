@@ -421,22 +421,60 @@ namespace MicroRepair.VR
             return found;
         }
 
+        private static readonly Dictionary<int, bool> _ignoredColliderCache = new Dictionary<int, bool>(256);
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticCache()
+        {
+            _ignoredColliderCache.Clear();
+        }
+
         public static bool IsIgnoredWalkCollider(Transform tr)
         {
             if (tr == null) return true;
-            if (tr.GetComponentInParent<BNG.BNGPlayerController>() != null) return true;
-            if (tr.GetComponentInParent<BNG.Grabbable>() != null) return true;
-            if (tr.GetComponentInParent<VRSaboteurBot>() != null) return true;
-            if (tr.GetComponentInParent<VRGrappleAnchor>() != null) return true;
-            if (tr.GetComponentInParent<DustPile>() != null) return true;
-            return false;
+            int id = tr.GetInstanceID();
+            if (_ignoredColliderCache.TryGetValue(id, out bool cached))
+            {
+                return cached;
+            }
+            bool ignored =
+                tr.GetComponentInParent<BNG.BNGPlayerController>() != null ||
+                tr.GetComponentInParent<BNG.Grabbable>() != null ||
+                tr.GetComponentInParent<VRSaboteurBot>() != null ||
+                tr.GetComponentInParent<VRGrappleAnchor>() != null ||
+                tr.GetComponentInParent<DustPile>() != null;
+            if (_ignoredColliderCache.Count > 1024) _ignoredColliderCache.Clear();
+            _ignoredColliderCache[id] = ignored;
+            return ignored;
+        }
+
+        private bool HasClearWalkLine(Vector3 a, Vector3 b, int mask)
+        {
+            Vector3 from = a + Vector3.up * 0.38f;
+            Vector3 to = b + Vector3.up * 0.38f;
+            Vector3 delta = to - from;
+            float dist = delta.magnitude;
+            if (dist < 0.05f) return true;
+            if (Physics.Linecast(from, to, out RaycastHit hit, mask, QueryTriggerInteraction.Ignore))
+            {
+                if (IsIgnoredWalkCollider(hit.transform)) return true;
+                if (hit.normal.y >= 0.55f) return true;
+                return false;
+            }
+            return true;
         }
 
         private int FindNearestNode(Vector3 pos, int floorIndex, bool allowNorth, bool allowPsu, out float bestHorizDist)
         {
-            int bestId = -1;
-            float bestScore = float.MaxValue;
-            bestHorizDist = float.MaxValue;
+            int bestVisibleId = -1;
+            float bestVisibleScore = float.MaxValue;
+            float bestVisibleHoriz = float.MaxValue;
+
+            int bestAnyId = -1;
+            float bestAnyScore = float.MaxValue;
+            float bestAnyHoriz = float.MaxValue;
+
+            int mask = WalkableMask;
 
             for (int i = 0; i < _nodes.Count; i++)
             {
@@ -449,15 +487,31 @@ namespace MicroRepair.VR
                 float horizSq = dx * dx + dz * dz;
                 // Strict vertical penalty prevents attaching to another floor
                 float score = horizSq + dy * dy * 28f;
-                if (score < bestScore)
+
+                if (score < bestAnyScore)
                 {
-                    bestScore = score;
-                    bestId = i;
-                    bestHorizDist = Mathf.Sqrt(horizSq);
+                    bestAnyScore = score;
+                    bestAnyId = i;
+                    bestAnyHoriz = Mathf.Sqrt(horizSq);
+                }
+
+                // Prefer a waypoint with unobstructed line-of-sight so bots never attach across solid walls/PCIe slots
+                if (score < bestVisibleScore && Mathf.Abs(dy) <= 1.2f && HasClearWalkLine(pos, n.position, mask))
+                {
+                    bestVisibleScore = score;
+                    bestVisibleId = i;
+                    bestVisibleHoriz = Mathf.Sqrt(horizSq);
                 }
             }
 
-            return bestId;
+            if (bestVisibleId >= 0)
+            {
+                bestHorizDist = bestVisibleHoriz;
+                return bestVisibleId;
+            }
+
+            bestHorizDist = bestAnyHoriz;
+            return bestAnyId;
         }
 
         private bool AreConnected(int startId, int goalId, int floorIndex, bool allowNorth, bool allowPsu)

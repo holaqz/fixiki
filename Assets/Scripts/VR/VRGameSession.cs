@@ -27,8 +27,8 @@ namespace MicroRepair.VR
         private const string PrefPomogatorDistance = "Fixiki_PomogatorDistance";
         private const string PrefTurnMode = "Fixiki_TurnMode";
         private const string PrefSnapAngle = "Fixiki_SnapAngle";
+        private const string PrefSmoothTurnSpeed = "Fixiki_SmoothTurnSpeed";
         private const string PrefLocomotionMode = "Fixiki_LocomotionMode";
-        private const string PrefComfortHeadFade = "Fixiki_ComfortHeadFade";
         private const string PrefStartInsidePc = "Fixiki_StartInsidePc";
         private const string PrefCompletedOrders = "Fixiki_CompletedOrders";
         private const string PrefBestScore = "Fixiki_BestScore";
@@ -38,8 +38,18 @@ namespace MicroRepair.VR
         public const float MinPomogatorDistance = 0.35f;
         public const float MaxPomogatorDistance = 1.10f;
         public const float DefaultPomogatorDistance = 0.55f;
+        public const float MinSmoothTurnSpeed = 30f;
+        public const float MaxSmoothTurnSpeed = 160f;
+        public const float DefaultSmoothTurnSpeed = 80f;
 
         private static VRGameSession _instance;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticInstance()
+        {
+            _instance = null;
+        }
+
         public static bool HasInstance => _instance != null;
         public static VRGameSession Instance
         {
@@ -71,8 +81,8 @@ namespace MicroRepair.VR
         private float _pomogatorDistance = DefaultPomogatorDistance;
         private RotationMechanic _turnMode = RotationMechanic.Snap;
         private float _snapAngle = 45f;
+        private float _smoothTurnSpeed = DefaultSmoothTurnSpeed;
         private LocomotionType _locomotionMode = LocomotionType.SmoothLocomotion;
-        private bool _comfortHeadFade = true;
         private bool _startInsidePc;
 
         private int _completedOrders;
@@ -93,8 +103,8 @@ namespace MicroRepair.VR
         public float PomogatorDistance => _pomogatorDistance;
         public RotationMechanic TurnMode => _turnMode;
         public float SnapAngle => _snapAngle;
+        public float SmoothTurnSpeed => _smoothTurnSpeed;
         public LocomotionType LocomotionMode => _locomotionMode;
-        public bool ComfortHeadFade => _comfortHeadFade;
         public bool StartInsidePc => _startInsidePc;
 
         public int CompletedOrders => _completedOrders;
@@ -264,19 +274,19 @@ namespace MicroRepair.VR
             OnSettingsChanged?.Invoke();
         }
 
-        public void SetLocomotionMode(LocomotionType mode)
+        public void SetSmoothTurnSpeed(float degreesPerSecond)
         {
-            _locomotionMode = mode;
-            PlayerPrefs.SetInt(PrefLocomotionMode, (int)_locomotionMode);
+            _smoothTurnSpeed = Mathf.Clamp(degreesPerSecond, MinSmoothTurnSpeed, MaxSmoothTurnSpeed);
+            PlayerPrefs.SetFloat(PrefSmoothTurnSpeed, _smoothTurnSpeed);
             PlayerPrefs.Save();
             ApplySettingsToActiveScene();
             OnSettingsChanged?.Invoke();
         }
 
-        public void SetComfortHeadFade(bool enabled)
+        public void SetLocomotionMode(LocomotionType mode)
         {
-            _comfortHeadFade = enabled;
-            PlayerPrefs.SetInt(PrefComfortHeadFade, enabled ? 1 : 0);
+            _locomotionMode = mode;
+            PlayerPrefs.SetInt(PrefLocomotionMode, (int)_locomotionMode);
             PlayerPrefs.Save();
             ApplySettingsToActiveScene();
             OnSettingsChanged?.Invoke();
@@ -300,6 +310,7 @@ namespace MicroRepair.VR
             {
                 rotation.RotationType = _turnMode;
                 rotation.SnapRotationAmount = _snapAngle;
+                rotation.SmoothTurnSpeed = _smoothTurnSpeed;
             }
 
             var loco = FindFirstObjectByType<LocomotionManager>(FindObjectsInactive.Include);
@@ -319,17 +330,6 @@ namespace MicroRepair.VR
                 if (Application.isPlaying)
                 {
                     loco.ChangeLocomotion(LocomotionType.SmoothLocomotion, false);
-                }
-            }
-
-            var headFade = FindFirstObjectByType<HeadCollisionFade>(FindObjectsInactive.Include);
-            if (headFade != null)
-            {
-                headFade.enabled = _comfortHeadFade;
-                if (!_comfortHeadFade && !_isLoadingScene)
-                {
-                    var fader = FindFirstObjectByType<ScreenFader>();
-                    if (fader != null) fader.SetFadeLevel(0f);
                 }
             }
         }
@@ -453,8 +453,8 @@ namespace MicroRepair.VR
             _pomogatorDistance = Mathf.Clamp(PlayerPrefs.GetFloat(PrefPomogatorDistance, DefaultPomogatorDistance), MinPomogatorDistance, MaxPomogatorDistance);
             _turnMode = (RotationMechanic)PlayerPrefs.GetInt(PrefTurnMode, (int)RotationMechanic.Snap);
             _snapAngle = Mathf.Clamp(PlayerPrefs.GetFloat(PrefSnapAngle, 45f), 15f, 90f);
+            _smoothTurnSpeed = Mathf.Clamp(PlayerPrefs.GetFloat(PrefSmoothTurnSpeed, DefaultSmoothTurnSpeed), MinSmoothTurnSpeed, MaxSmoothTurnSpeed);
             _locomotionMode = LocomotionType.SmoothLocomotion;
-            _comfortHeadFade = PlayerPrefs.GetInt(PrefComfortHeadFade, 1) == 1;
             _startInsidePc = PlayerPrefs.GetInt(PrefStartInsidePc, 0) == 1;
 
             _completedOrders = PlayerPrefs.GetInt(PrefCompletedOrders, 0);

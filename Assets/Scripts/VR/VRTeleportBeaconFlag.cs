@@ -311,14 +311,23 @@ namespace MicroRepair.VR
             return false;
         }
 
+        private Material _bannerMat;
+        private bool _hasBannerColor;
+        private Color _lastBannerColor;
+        private bool _hasPreviewColor;
+        private Color _lastPreviewAlbedo;
+
         private void SetPreviewColor(Color albedo, Color emission)
         {
+            if (_hasPreviewColor && _lastPreviewAlbedo == albedo) return;
             if (_footprintMat == null && footprintRenderer != null)
             {
                 _footprintMat = footprintRenderer.material;
             }
             if (_footprintMat == null) return;
 
+            _hasPreviewColor = true;
+            _lastPreviewAlbedo = albedo;
             _footprintMat.color = albedo;
             _footprintMat.EnableKeyword("_EMISSION");
             _footprintMat.SetColor("_EmissionColor", emission * 0.8f);
@@ -326,12 +335,18 @@ namespace MicroRepair.VR
 
         private void SetBannerColor(Color c)
         {
+            if (_hasBannerColor && _lastBannerColor == c) return;
             if (bannerRenderer == null) return;
-            Material mat = Application.isPlaying ? bannerRenderer.material : bannerRenderer.sharedMaterial;
-            if (mat == null) return;
-            mat.color = c;
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", c * 1.6f);
+            if (_bannerMat == null)
+            {
+                _bannerMat = Application.isPlaying ? bannerRenderer.material : bannerRenderer.sharedMaterial;
+            }
+            if (_bannerMat == null) return;
+            _hasBannerColor = true;
+            _lastBannerColor = c;
+            _bannerMat.color = c;
+            _bannerMat.EnableKeyword("_EMISSION");
+            _bannerMat.SetColor("_EmissionColor", c * 1.6f);
         }
 
         private static bool WasPlantKeyPressed()

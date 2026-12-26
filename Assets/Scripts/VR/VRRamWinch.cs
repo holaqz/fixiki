@@ -770,8 +770,26 @@ namespace MicroRepair.VR
             }
         }
 
+        private WinchPhase _lastVisualPhase = (WinchPhase)(-1);
+        private int _lastVisualPct = -1;
+        private bool _lastVisualDismantled;
+        private Material _cachedHandleMat;
+
         private void RefreshVisuals()
         {
+            int curPct = _phase == WinchPhase.Hoisting
+                ? Mathf.RoundToInt(_hoistProgress * 100f)
+                : (_phase == WinchPhase.Lowering ? Mathf.RoundToInt(_lowerProgress * 100f) : -1);
+
+            if (_phase == _lastVisualPhase && curPct == _lastVisualPct && _isDismantled == _lastVisualDismantled)
+            {
+                return;
+            }
+            bool phaseChanged = _phase != _lastVisualPhase;
+            _lastVisualPhase = _phase;
+            _lastVisualPct = curPct;
+            _lastVisualDismantled = _isDismantled;
+
             if (progressLabel != null && progressLabel.gameObject.activeInHierarchy)
             {
                 switch (_phase)
@@ -782,10 +800,10 @@ namespace MicroRepair.VR
                             : "ЛЕБЁДКА ОЗУ ✓\nСверни [E / Захват]";
                         break;
                     case WinchPhase.Hoisting:
-                        progressLabel.text = $"ПОДТЯНИ К СЛОТУ\n{Mathf.RoundToInt(_hoistProgress * 100f)}% [E / Колёсико ↑]";
+                        progressLabel.text = $"ПОДТЯНИ К СЛОТУ\n{curPct}% [E / Колёсико ↑]";
                         break;
                     case WinchPhase.Lowering:
-                        progressLabel.text = $"ОПУСТИ В СЛОТ\n{Mathf.RoundToInt(_lowerProgress * 100f)}% [Q / Колёсико ↓]";
+                        progressLabel.text = $"ОПУСТИ В СЛОТ\n{curPct}% [Q / Колёсико ↓]";
                         progressLabel.color = Color.white;
                         break;
                     default:
@@ -794,10 +812,13 @@ namespace MicroRepair.VR
                 }
             }
 
-            if (handleRenderer != null)
+            if (phaseChanged && handleRenderer != null)
             {
-                Material mat = Application.isPlaying ? handleRenderer.material : handleRenderer.sharedMaterial;
-                if (mat != null)
+                if (_cachedHandleMat == null)
+                {
+                    _cachedHandleMat = Application.isPlaying ? handleRenderer.material : handleRenderer.sharedMaterial;
+                }
+                if (_cachedHandleMat != null)
                 {
                     Color c;
                     if (_phase == WinchPhase.Completed)
@@ -816,9 +837,9 @@ namespace MicroRepair.VR
                     {
                         c = new Color(0.35f, 0.4f, 0.45f);
                     }
-                    mat.color = c;
-                    mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", (_phase == WinchPhase.Hoisting || _phase == WinchPhase.Lowering) ? c * 1.2f : Color.black);
+                    _cachedHandleMat.color = c;
+                    _cachedHandleMat.EnableKeyword("_EMISSION");
+                    _cachedHandleMat.SetColor("_EmissionColor", (_phase == WinchPhase.Hoisting || _phase == WinchPhase.Lowering) ? c * 1.2f : Color.black);
                 }
             }
         }

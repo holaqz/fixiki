@@ -364,6 +364,7 @@ namespace MicroRepair.VR
             var kept = new System.Collections.Generic.List<PomogatorToolSlot>(toolSlots.Length);
             var keptHeld = new System.Collections.Generic.List<bool>(toolSlots.Length);
             var keptUsed = new System.Collections.Generic.List<bool>(toolSlots.Length);
+            var keptBlock = new System.Collections.Generic.List<float>(toolSlots.Length);
 
             for (int i = 0; i < toolSlots.Length; i++)
             {
@@ -393,6 +394,7 @@ namespace MicroRepair.VR
                 kept.Add(slot);
                 keptHeld.Add(_wasHeld != null && i < _wasHeld.Length && _wasHeld[i]);
                 keptUsed.Add(_usedByPlayer != null && i < _usedByPlayer.Length && _usedByPlayer[i]);
+                keptBlock.Add(_blockStowUntil != null && i < _blockStowUntil.Length ? _blockStowUntil[i] : 0f);
             }
 
             if (kept.Count == toolSlots.Length) return;
@@ -400,6 +402,7 @@ namespace MicroRepair.VR
             toolSlots = kept.ToArray();
             _wasHeld = keptHeld.ToArray();
             _usedByPlayer = keptUsed.ToArray();
+            _blockStowUntil = keptBlock.ToArray();
             ClearAllHover();
 
             // Re-index buttons and arrange neatly in a compact VR-friendly circle
@@ -1467,14 +1470,8 @@ namespace MicroRepair.VR
 
         private bool IsLeftHandHoldingAnyItem()
         {
-            var grabbers = FindObjectsByType<Grabber>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-            for (int i = 0; i < grabbers.Length; i++)
-            {
-                if (grabbers[i] != null && grabbers[i].HandSide == ControllerHand.Left && grabbers[i].HoldingItem)
-                {
-                    return true;
-                }
-            }
+            EnsureGrabbersDiscovered();
+            if (_leftGrabber != null && _leftGrabber.HoldingItem) return true;
             return IsHoldingFlashlight();
         }
 
@@ -1625,6 +1622,7 @@ namespace MicroRepair.VR
                 var fl = slot.grabbable.GetComponent<VRFlashlightTool>();
                 if (fl != null) fl.ForceDetachFromShoulder();
                 slot.grabbable.DropItem(false, true);
+                if (_wasHeld != null && i < _wasHeld.Length) _wasHeld[i] = false;
                 EmitFx(slot.grabbable.transform.position, unlockedBtnColor);
                 slot.grabbable.gameObject.SetActive(false);
                 ProceduralAudio.Instance.PlayClick();

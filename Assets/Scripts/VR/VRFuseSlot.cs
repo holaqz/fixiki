@@ -974,7 +974,8 @@ namespace MicroRepair.VR
                     rb.angularVelocity = Vector3.zero;
                 }
                 rb.isKinematic = false;
-                rb.useGravity = false;
+                // Keep useGravity = true under FreezeAll so BNG caches usedGravity=true when player grabs fuse out
+                rb.useGravity = true;
                 rb.constraints = RigidbodyConstraints.FreezeAll;
             }
 
@@ -1248,7 +1249,8 @@ namespace MicroRepair.VR
                     rb.angularVelocity = Vector3.zero;
                 }
                 rb.isKinematic = false;
-                rb.useGravity = false;
+                // Keep useGravity = true under FreezeAll so BNG caches usedGravity=true when player grabs fuse out
+                rb.useGravity = true;
                 rb.constraints = RigidbodyConstraints.FreezeAll;
             }
 
@@ -1428,10 +1430,10 @@ namespace MicroRepair.VR
                         rb.angularVelocity = Vector3.zero;
                     }
                     rb.constraints = RigidbodyConstraints.None;
+                    rb.useGravity = true;
                     if (!heldInHand)
                     {
                         rb.isKinematic = false;
-                        rb.useGravity = true;
                     }
                 }
                 _installedItem = null;
@@ -1469,19 +1471,23 @@ namespace MicroRepair.VR
 
         private bool IsPcOperatingThisSlot()
         {
-            if (Camera.main == null || !IsOperateKeyHeld()) return false;
-            float dist = Vector3.Distance(Camera.main.transform.position, ProbeContactPosition);
+            if (!IsOperateKeyHeld()) return false;
+            Camera cam = Camera.main;
+            if (cam == null) return false;
+            float dist = Vector3.Distance(cam.transform.position, ProbeContactPosition);
             if (dist > pcOperateRadius) return false;
-            float dot = Vector3.Dot(Camera.main.transform.forward, (ProbeContactPosition - Camera.main.transform.position).normalized);
+            float dot = Vector3.Dot(cam.transform.forward, (ProbeContactPosition - cam.transform.position).normalized);
             return dot > 0.45f;
         }
 
         private bool IsPcLookedAtSinglePress()
         {
-            if (Camera.main == null || !WasOperateKeyDownThisFrame()) return false;
-            float dist = Vector3.Distance(Camera.main.transform.position, ProbeContactPosition);
+            if (!WasOperateKeyDownThisFrame()) return false;
+            Camera cam = Camera.main;
+            if (cam == null) return false;
+            float dist = Vector3.Distance(cam.transform.position, ProbeContactPosition);
             if (dist > pcOperateRadius) return false;
-            float dot = Vector3.Dot(Camera.main.transform.forward, (ProbeContactPosition - Camera.main.transform.position).normalized);
+            float dot = Vector3.Dot(cam.transform.forward, (ProbeContactPosition - cam.transform.position).normalized);
             return dot > 0.65f;
         }
 

@@ -86,6 +86,17 @@ namespace MicroRepair.VR
                 if (_seatedPart.Grabbable.BeingHeld) _seatedPart.Grabbable.DropItem(false, true);
                 _seatedPart.Grabbable.enabled = false;
             }
+            if (_seatedPart != null) ApplySeatedPose();
+            UpdateRingVisual(force: true);
+        }
+
+        public void UnlockForReset()
+        {
+            _permanentlyLocked = false;
+            if (_seatedPart != null && _seatedPart.Grabbable != null)
+            {
+                _seatedPart.Grabbable.enabled = true;
+            }
             UpdateRingVisual(force: true);
         }
 
@@ -112,7 +123,7 @@ namespace MicroRepair.VR
 
         private void LateUpdate()
         {
-            if (_seatedPart == null) return;
+            if (_seatedPart == null || _permanentlyLocked) return;
             ApplySeatedPose();
         }
 
@@ -266,6 +277,7 @@ namespace MicroRepair.VR
             ResetTwistTracking();
 
             Grabbable grab = part.Grabbable;
+            ControllerHand holdingHand = grab != null ? VRHaptics.GetHoldingHand(grab) : ControllerHand.None;
             if (grab != null)
             {
                 // Release from player hand on snap so VR doesn't immediately ping-pong eject past pullOutDistance
@@ -288,7 +300,8 @@ namespace MicroRepair.VR
                 }
                 body.constraints = RigidbodyConstraints.FreezeAll;
                 body.isKinematic = true;
-                body.useGravity = false;
+                // Keep useGravity = true while FreezeAll holds the part so BNG caches usedGravity=true on VR grab
+                body.useGravity = true;
             }
 
             ApplySeatedPose();
@@ -298,10 +311,9 @@ namespace MicroRepair.VR
             if (playAudio)
             {
                 ProceduralAudio.Instance.PlayClick();
-                ControllerHand hand = grab != null ? VRHaptics.GetHoldingHand(grab) : ControllerHand.None;
-                if (hand != ControllerHand.None)
+                if (holdingHand != ControllerHand.None)
                 {
-                    VRHaptics.Pulse(hand, 0.5f, 0.45f, 0.06f);
+                    VRHaptics.Pulse(holdingHand, 0.5f, 0.45f, 0.06f);
                 }
                 else
                 {
@@ -427,6 +439,7 @@ namespace MicroRepair.VR
             if (part.Rigidbody != null)
             {
                 part.Rigidbody.constraints = RigidbodyConstraints.None;
+                part.Rigidbody.useGravity = true;
             }
             if (part.Grabbable != null)
             {

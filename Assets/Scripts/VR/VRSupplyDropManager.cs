@@ -76,6 +76,8 @@ namespace MicroRepair.VR
             }
         }
 
+        private Rigidbody _cachedMacroRb;
+
         private void Update()
         {
             if (IsDelivered)
@@ -90,18 +92,19 @@ namespace MicroRepair.VR
                     }
                     else if (!macroContainer.BeingHeld)
                     {
-                        macroContainer.transform.SetPositionAndRotation(openPcDropZoneCenter.position, openPcDropZoneCenter.rotation);
-                        var rb = macroContainer.GetComponent<Rigidbody>();
-                        if (rb != null)
+                        if (_cachedMacroRb == null) _cachedMacroRb = macroContainer.GetComponent<Rigidbody>();
+                        if ((macroContainer.transform.position - openPcDropZoneCenter.position).sqrMagnitude > 0.0001f ||
+                            Quaternion.Angle(macroContainer.transform.rotation, openPcDropZoneCenter.rotation) > 0.5f)
                         {
-                            if (!rb.isKinematic)
-                            {
-                                rb.linearVelocity = Vector3.zero;
-                                rb.angularVelocity = Vector3.zero;
-                            }
-                            rb.constraints = RigidbodyConstraints.None;
-                            rb.isKinematic = true;
-                            rb.useGravity = true;
+                            macroContainer.transform.SetPositionAndRotation(openPcDropZoneCenter.position, openPcDropZoneCenter.rotation);
+                        }
+                        if (_cachedMacroRb != null && !_cachedMacroRb.isKinematic)
+                        {
+                            _cachedMacroRb.linearVelocity = Vector3.zero;
+                            _cachedMacroRb.angularVelocity = Vector3.zero;
+                            _cachedMacroRb.constraints = RigidbodyConstraints.None;
+                            _cachedMacroRb.isKinematic = true;
+                            _cachedMacroRb.useGravity = true;
                         }
                     }
                 }

@@ -7,7 +7,7 @@ namespace MicroRepair.VR
     /// <summary>
     /// Builds and drives the 3-wing angled VR Service Center Terminal in HubScene.unity:
     /// Left Wing: Master profile & persisted stats (+ trophy transistors).
-    /// Center Wing: Order selection cards, PSU seed selector, Start Order & Quit.
+    /// Center Wing: Order selection cards, Start Order & Quit.
     /// Right Wing: Shared live-bound VR/audio/comfort Settings.
     /// </summary>
     public class VRHubController : MonoBehaviour
@@ -29,14 +29,10 @@ namespace MicroRepair.VR
         private float _confirmResetUntil;
 
         private OrderPreset _selectedPreset = OrderPreset.SealedWarranty;
-        private int _selectedPsuSeed = -1;
 
         private Image[] _orderCardBgs;
         private Image[] _orderCardBorders;
         private VRUIButtonFeedback[] _orderCardFeedbacks;
-        private UnityEngine.UI.Button[] _seedButtons;
-        private VRUIButtonFeedback[] _seedFeedbacks;
-        private Text[] _seedLabels;
 
         private Action _refreshSettingsUi;
         private bool _built;
@@ -66,7 +62,6 @@ namespace MicroRepair.VR
         {
             var session = VRGameSession.Instance;
             _selectedPreset = session.SelectedPreset;
-            _selectedPsuSeed = session.ForcedPsuSeed;
 
             EnsureTerminalBuilt();
             RefreshOrderSelectionVisuals();
@@ -101,21 +96,13 @@ namespace MicroRepair.VR
         {
             if (VRGameSession.HasInstance && VRGameSession.Instance.IsLoadingScene) return;
             _selectedPreset = preset;
-            VRGameSession.Instance.SetOrderSelection(_selectedPreset, _selectedPsuSeed);
-            RefreshOrderSelectionVisuals();
-        }
-
-        public void SelectPsuSeed(int seed)
-        {
-            if (VRGameSession.HasInstance && VRGameSession.Instance.IsLoadingScene) return;
-            _selectedPsuSeed = seed;
-            VRGameSession.Instance.SetOrderSelection(_selectedPreset, _selectedPsuSeed);
+            VRGameSession.Instance.SetOrderSelection(_selectedPreset, -1);
             RefreshOrderSelectionVisuals();
         }
 
         public void StartSelectedOrder()
         {
-            VRGameSession.Instance.StartOrder(_selectedPreset, _selectedPsuSeed);
+            VRGameSession.Instance.StartOrder(_selectedPreset, -1);
         }
 
         public void QuitApplication()
@@ -166,7 +153,7 @@ namespace MicroRepair.VR
             {
                 "Открытый корпус.\nСветло внутри.\nОЗУ ставится вручную\nпрямо на верстаке.",
                 "Закрытая крышка.\nВнутри темно — нужен\nфонарик. ОЗУ через\nфлаг, урну и лебёдку.",
-                "Случайный тип корпуса\nи случайная схема\nстабилизатора питания\nвнутри БП."
+                "Случайный тип корпуса\nи случайная схема\nцепи питания БП."
             };
 
             _orderCardBgs = new Image[3];
@@ -174,9 +161,9 @@ namespace MicroRepair.VR
             _orderCardFeedbacks = new VRUIButtonFeedback[3];
 
             float cardW = 308f;
-            float cardH = 350f;
+            float cardH = 420f;
             float cardGap = 24f;
-            float cardY = 90f;
+            float cardY = 48f;
 
             for (int i = 0; i < 3; i++)
             {
@@ -211,11 +198,11 @@ namespace MicroRepair.VR
                 VRMenuTheme.CreateAccentBar(cardGo.transform, "Stripe", new Vector2(0f, cardH * 0.5f - 10f), new Vector2(cardW - 36f, 6f), accentCols[i]);
 
                 // Title moved inside the colored pill frame
-                var headerPill = VRMenuTheme.CreatePanel(cardGo.transform, "HeaderPill", new Vector2(0f, 96f), new Vector2(cardW - 32f, 84f), new Color(accentCols[i].r * 0.22f, accentCols[i].g * 0.22f, accentCols[i].b * 0.22f, 0.96f), accentCols[i]);
+                var headerPill = VRMenuTheme.CreatePanel(cardGo.transform, "HeaderPill", new Vector2(0f, 122f), new Vector2(cardW - 32f, 90f), new Color(accentCols[i].r * 0.22f, accentCols[i].g * 0.22f, accentCols[i].b * 0.22f, 0.96f), accentCols[i]);
                 Color titleColor = Color.Lerp(accentCols[i], Color.white, 0.35f);
-                VRMenuTheme.CreateText(headerPill, "TitleTxt", titles[i], Vector2.zero, new Vector2(cardW - 44f, 76f), 22, titleColor, TextAnchor.MiddleCenter, FontStyle.Bold);
+                VRMenuTheme.CreateText(headerPill, "TitleTxt", titles[i], Vector2.zero, new Vector2(cardW - 44f, 80f), 23, titleColor, TextAnchor.MiddleCenter, FontStyle.Bold);
 
-                VRMenuTheme.CreateText(cardGo.transform, "Desc", descs[i], new Vector2(0f, -54f), new Vector2(cardW - 32f, 168f), 21, VRMenuTheme.TextPrimary, TextAnchor.MiddleCenter, FontStyle.Normal);
+                VRMenuTheme.CreateText(cardGo.transform, "Desc", descs[i], new Vector2(0f, -48f), new Vector2(cardW - 32f, 196f), 22, VRMenuTheme.TextPrimary, TextAnchor.MiddleCenter, FontStyle.Normal);
 
                 var btn = cardGo.AddComponent<UnityEngine.UI.Button>();
                 btn.targetGraphic = bg;
@@ -230,36 +217,13 @@ namespace MicroRepair.VR
                 _orderCardFeedbacks[i] = fb;
             }
 
-            // PSU Seed selector bar
-            VRMenuTheme.CreatePanel(root, "SeedBar", new Vector2(0f, -168f), new Vector2(972f, 80f), VRMenuTheme.CardBg, VRMenuTheme.PanelBorder);
-            VRMenuTheme.CreateText(root, "SeedLabel", "Схема стабилизатора БП:", new Vector2(-280f, -168f), new Vector2(360f, 40f), 20, VRMenuTheme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-
-            int[] seedVals = { -1, 0, 1, 2, 3, 4 };
-            string[] seedNames = { "Авто", "1", "2", "3", "4", "5" };
-            _seedButtons = new UnityEngine.UI.Button[seedVals.Length];
-            _seedFeedbacks = new VRUIButtonFeedback[seedVals.Length];
-            _seedLabels = new Text[seedVals.Length];
-
-            float sxStart = 12f;
-            for (int i = 0; i < seedVals.Length; i++)
-            {
-                int val = seedVals[i];
-                float bw = i == 0 ? 110f : 68f;
-                float bx = i == 0 ? sxStart : sxStart + 96f + (i - 1) * 78f;
-                var b = VRMenuTheme.CreateButton(root, "Seed_" + seedNames[i], seedNames[i], new Vector2(bx, -168f), new Vector2(bw, 48f),
-                    VRMenuTheme.PanelBg, VRMenuTheme.CardHoverBg, VRMenuTheme.TextPrimary, 19, () => SelectPsuSeed(val), VRMenuTheme.PanelBorder);
-                _seedButtons[i] = b;
-                _seedFeedbacks[i] = b.GetComponent<VRUIButtonFeedback>();
-                _seedLabels[i] = b.GetComponentInChildren<Text>();
-            }
-
             // Action row
             VRMenuTheme.CreateButton(
                 root,
                 "Btn_StartOrder",
                 "▶   НАЧАТЬ ЗАКАЗ",
-                new Vector2(-115f, -296f),
-                new Vector2(680f, 92f),
+                new Vector2(-115f, -278f),
+                new Vector2(680f, 94f),
                 VRMenuTheme.AccentGreen,
                 VRMenuTheme.AccentGreenHover,
                 new Color(0.03f, 0.10f, 0.05f, 1f),
@@ -270,8 +234,8 @@ namespace MicroRepair.VR
                 root,
                 "Btn_Quit",
                 "ВЫХОД",
-                new Vector2(368f, -296f),
-                new Vector2(236f, 92f),
+                new Vector2(368f, -278f),
+                new Vector2(236f, 94f),
                 VRMenuTheme.AccentRedSoft,
                 VRMenuTheme.AccentRedSoftHover,
                 VRMenuTheme.TextPrimary,
@@ -384,25 +348,6 @@ namespace MicroRepair.VR
                     if (_orderCardBorders[i] != null)
                     {
                         _orderCardBorders[i].color = selected ? accents[i] : VRMenuTheme.PanelBorder;
-                    }
-                }
-            }
-
-            if (_seedButtons != null)
-            {
-                int[] seedVals = { -1, 0, 1, 2, 3, 4 };
-                for (int i = 0; i < seedVals.Length && i < _seedButtons.Length; i++)
-                {
-                    bool active = seedVals[i] == _selectedPsuSeed;
-                    if (_seedFeedbacks[i] != null)
-                    {
-                        _seedFeedbacks[i].SetColors(
-                            active ? VRMenuTheme.CardSelectedBg : VRMenuTheme.PanelBg,
-                            active ? new Color(0.09f, 0.30f, 0.40f, 0.99f) : VRMenuTheme.CardHoverBg);
-                    }
-                    if (_seedLabels[i] != null)
-                    {
-                        _seedLabels[i].color = active ? VRMenuTheme.AccentCyan : VRMenuTheme.TextMuted;
                     }
                 }
             }

@@ -52,6 +52,9 @@ namespace MicroRepair.VR
         private bool _wasInHeadZone;
         private float _remountBlockedUntil = -1f;
         private float _currentIntensity = 12f;
+        private float _targetIntensity = 12f;
+        private float _nextProbeTime;
+        private Camera _cachedCam;
         private float _lastToggleTime = -10f;
         private bool _playerShadowsDisabled;
         private bool _headCollisionIgnored;
@@ -73,10 +76,16 @@ namespace MicroRepair.VR
         /// True when the flashlight is currently inside the player's above-head headlamp mount catch zone.
         /// Used by VRPomogator so releasing the flashlight to head-mount is never swallowed by drone auto-stow.
         /// </summary>
+        private Camera GetMainCamera()
+        {
+            if (_cachedCam == null || !_cachedCam.isActiveAndEnabled) _cachedCam = Camera.main;
+            return _cachedCam;
+        }
+
         public bool IsInHeadMountCatchZone()
         {
             if (!_wasSmallDarkMode || _isShoulderMounted || Time.unscaledTime < _remountBlockedUntil) return false;
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             if (cam == null) return false;
             Vector3 slotWorld = cam.transform.TransformPoint(headMountZoneLocalCenter);
             return Vector3.Distance(transform.position, slotWorld) <= headMountCatchRadius + 0.05f;
@@ -138,7 +147,7 @@ namespace MicroRepair.VR
             }
 
             // Head-mount slot: bring flashlight above head & release by hand (no VR button needed)
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             bool inMountWindow = _wasSmallDarkMode && !_isShoulderMounted && cam != null && Time.unscaledTime >= _remountBlockedUntil;
             if (held && inMountWindow)
             {
@@ -468,38 +477,43 @@ namespace MicroRepair.VR
         {
             if (spotLight == null) return;
 
-            Transform lt = spotLight.transform;
-            Vector3 fwd = lt.forward;
-            Vector3 right = lt.right;
-            Vector3 up = lt.up;
-            Vector3 origin = lt.position - fwd * probeBackOffset;
-            float maxRayDist = probeMaxDistance + probeBackOffset;
+            if (snapImmediate || Time.unscaledTime >= _nextProbeTime)
+            {
+                _nextProbeTime = Time.unscaledTime + 0.05f; // 20Hz raycast probe (smoothly lerped at 90Hz below)
 
-            float centerDist = CastValidDistance(origin, fwd, maxRayDist);
-            float minDist = centerDist;
+                Transform lt = spotLight.transform;
+                Vector3 fwd = lt.forward;
+                Vector3 right = lt.right;
+                Vector3 up = lt.up;
+                Vector3 origin = lt.position - fwd * probeBackOffset;
+                float maxRayDist = probeMaxDistance + probeBackOffset;
 
-            float dRight = CastValidDistance(origin, Quaternion.AngleAxis(probeConeAngleDeg, up) * fwd, maxRayDist);
-            float dLeft = CastValidDistance(origin, Quaternion.AngleAxis(-probeConeAngleDeg, up) * fwd, maxRayDist);
-            float dUp = CastValidDistance(origin, Quaternion.AngleAxis(-probeConeAngleDeg, right) * fwd, maxRayDist);
-            float dDown = CastValidDistance(origin, Quaternion.AngleAxis(probeConeAngleDeg, right) * fwd, maxRayDist);
+                float centerDist = CastValidDistance(origin, fwd, maxRayDist);
+                float minDist = centerDist;
 
-            if (dRight < minDist) minDist = dRight;
-            if (dLeft < minDist) minDist = dLeft;
-            if (dUp < minDist) minDist = dUp;
-            if (dDown < minDist) minDist = dDown;
+                float dRight = CastValidDistance(origin, Quaternion.AngleAxis(probeConeAngleDeg, up) * fwd, maxRayDist);
+                float dLeft = CastValidDistance(origin, Quaternion.AngleAxis(-probeConeAngleDeg, up) * fwd, maxRayDist);
+                float dUp = CastValidDistance(origin, Quaternion.AngleAxis(-probeConeAngleDeg, right) * fwd, maxRayDist);
+                float dDown = CastValidDistance(origin, Quaternion.AngleAxis(probeConeAngleDeg, right) * fwd, maxRayDist);
 
-            float effectiveDist = Mathf.Min(centerDist, minDist * 1.40f);
-            float irr = _isSealedOrder ? targetSurfaceIrradiance : targetSurfaceIrradiance * unsealedIrradianceMultiplier;
-            float targetIntensity = Mathf.Clamp(irr * effectiveDist * effectiveDist, minAdaptiveIntensity, maxAdaptiveIntensity);
+                if (dRight < minDist) minDist = dRight;
+                if (dLeft < minDist) minDist = dLeft;
+                if (dUp < minDist) minDist = dUp;
+                if (dDown < minDist) minDist = dDown;
+
+                float effectiveDist = Mathf.Min(centerDist, minDist * 1.40f);
+                float irr = _isSealedOrder ? targetSurfaceIrradiance : targetSurfaceIrradiance * unsealedIrradianceMultiplier;
+                _targetIntensity = Mathf.Clamp(irr * effectiveDist * effectiveDist, minAdaptiveIntensity, maxAdaptiveIntensity);
+            }
 
             if (snapImmediate)
             {
-                _currentIntensity = targetIntensity;
+                _currentIntensity = _targetIntensity;
             }
             else
             {
                 float t = 1f - Mathf.Exp(-intensityAdaptSpeed * Time.deltaTime);
-                _currentIntensity = Mathf.Lerp(_currentIntensity, targetIntensity, t);
+                _currentIntensity = Mathf.Lerp(_currentIntensity, _targetIntensity, t);
             }
 
             spotLight.intensity = _currentIntensity;

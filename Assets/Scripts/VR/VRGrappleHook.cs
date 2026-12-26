@@ -54,6 +54,7 @@ namespace MicroRepair.VR
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private VRInGameMenuController _inGameMenu;
 
         public bool IsGrappling => _isGrappling;
         public VRGrappleAnchor HoveredAnchor => _hoveredAnchor;
@@ -78,6 +79,14 @@ namespace MicroRepair.VR
         {
             if (_isGrappling)
             {
+                HideAimLine();
+                return;
+            }
+
+            if (_inGameMenu == null) _inGameMenu = FindFirstObjectByType<VRInGameMenuController>();
+            if (_inGameMenu != null && (_inGameMenu.IsPauseOpen || _inGameMenu.IsCompleteOverlayOpen))
+            {
+                SetHoveredAnchor(null);
                 HideAimLine();
                 return;
             }

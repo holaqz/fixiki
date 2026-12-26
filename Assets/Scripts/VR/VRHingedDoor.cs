@@ -148,6 +148,15 @@ namespace MicroRepair.VR
             _angularVelocity = unlockKickAngleSpeed;
         }
 
+        private float _lastAppliedAngle = float.NaN;
+        private Camera _cachedCam;
+
+        private Camera GetMainCamera()
+        {
+            if (_cachedCam == null || !_cachedCam.isActiveAndEnabled) _cachedCam = Camera.main;
+            return _cachedCam;
+        }
+
         public void ApplyPushImpulseForTest(float degPerSec)
         {
             if (IsLocked) return;
@@ -161,12 +170,16 @@ namespace MicroRepair.VR
             {
                 _currentAngle = 0f;
                 _angularVelocity = 0f;
-                hingePivot.localRotation = _closedLocalRot;
+                if (float.IsNaN(_lastAppliedAngle) || Mathf.Abs(_lastAppliedAngle) > 0.001f)
+                {
+                    hingePivot.localRotation = _closedLocalRot;
+                    _lastAppliedAngle = 0f;
+                }
                 CheckLockedInteractAttempt();
                 return;
             }
 
-            if (Time.unscaledTime - _lastScanTime > 1.0f)
+            if ((_grabbers.Count == 0 || _playerCtrl == null) && Time.unscaledTime - _lastScanTime > 2.0f)
             {
                 RefreshActors(force: false);
             }
@@ -426,7 +439,7 @@ namespace MicroRepair.VR
         {
             if (handleTransform == null || Time.unscaledTime - _lastLockedAttemptTime <= 1.2f) return;
 
-            if (Time.unscaledTime - _lastScanTime > 1.0f)
+            if ((_grabbers.Count == 0 || _playerCtrl == null) && Time.unscaledTime - _lastScanTime > 2.0f)
             {
                 RefreshActors(force: false);
             }
@@ -444,9 +457,9 @@ namespace MicroRepair.VR
                 }
             }
 
-            if (!attempted)
+            if (!attempted && !UnityEngine.XR.XRSettings.isDeviceActive)
             {
-                Camera cam = Camera.main;
+                Camera cam = GetMainCamera();
                 if (cam != null)
                 {
                     Vector3 doorCenter = hingePivot.TransformPoint(new Vector3(doorWidth * 0.5f, GetDoorCenterLocalY(), 0f));
@@ -477,7 +490,8 @@ namespace MicroRepair.VR
 
         private void HandlePcFallback()
         {
-            Camera cam = Camera.main;
+            if (UnityEngine.XR.XRSettings.isDeviceActive) return;
+            Camera cam = GetMainCamera();
             if (cam == null) return;
 
             Vector3 doorCenter = hingePivot.TransformPoint(new Vector3(doorWidth * 0.5f, GetDoorCenterLocalY(), 0f));
@@ -531,7 +545,11 @@ namespace MicroRepair.VR
                 if (_angularVelocity > 0f) _angularVelocity = 0f;
             }
 
-            hingePivot.localRotation = _closedLocalRot * Quaternion.Euler(0f, _currentAngle, 0f);
+            if (float.IsNaN(_lastAppliedAngle) || Mathf.Abs(_currentAngle - _lastAppliedAngle) > 0.001f)
+            {
+                hingePivot.localRotation = _closedLocalRot * Quaternion.Euler(0f, _currentAngle, 0f);
+                _lastAppliedAngle = _currentAngle;
+            }
 
             bool nearClosed = Mathf.Abs(_currentAngle) < 2.5f;
             if (nearClosed && !_wasNearClosed)

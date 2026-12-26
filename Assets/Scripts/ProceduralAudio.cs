@@ -11,6 +11,7 @@ namespace MicroRepair
         private static void ResetStaticState()
         {
             _isQuitting = false;
+            _instance = null;
         }
 
         public static bool HasInstance => _instance != null;

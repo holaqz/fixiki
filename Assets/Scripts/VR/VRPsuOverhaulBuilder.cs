@@ -65,7 +65,8 @@ namespace MicroRepair.VR
 
         public static bool BuildAll(bool destroyExistingImmediate)
         {
-            var mgr = PCRepairGameManager.Instance ?? UnityEngine.Object.FindFirstObjectByType<PCRepairGameManager>();
+            var mgr = PCRepairGameManager.Instance;
+            if (mgr == null) mgr = UnityEngine.Object.FindFirstObjectByType<PCRepairGameManager>();
             if (mgr == null)
             {
                 Debug.LogWarning("[VRPsuOverhaulBuilder] PCRepairGameManager not found in scene.");
@@ -270,8 +271,8 @@ namespace MicroRepair.VR
             // 6-slot Diagnostic Parts Tray on the North half (3 healthy resistors + 3 healthy capacitors, color-coded!)
             CreateBox(center.transform, "Diagnostic_Parts_Tray", new Vector3(-0.22f, 0.95f, 0.46f), new Vector3(1.88f, 0.05f, 0.88f), mPanel, true, destroyExistingImmediate);
 
-            // Diegetic Legend Placard beside the parts tray (faces North entrance)
-            CreateLegendPlacard(center.transform, new Vector3(1.00f, 1.12f, 0.56f), Quaternion.Euler(28f, 180f, 0f), mPanel, mCopper, destroyExistingImmediate);
+            // Diegetic bolted engineering schematic console beside the parts tray (faces North entrance)
+            CreateLegendPlacard(center.transform, new Vector3(1.00f, 1.135f, 0.56f), Quaternion.Euler(26f, 180f, 0f), mPanel, mSteel, mCopper, destroyExistingImmediate);
 
             var resistors = new VRPsuComponentPart[3];
             var capacitors = new VRPsuComponentPart[3];
@@ -1085,37 +1086,178 @@ namespace MicroRepair.VR
             return ps;
         }
 
-        private static void CreateLegendPlacard(Transform parent, Vector3 localPos, Quaternion localRot, Material plateMat, Material borderMat, bool destroyImmediate)
+        public static void CreateLegendPlacard(Transform parent, Vector3 localPos, Quaternion localRot, Material plateMat, Material steelMat, Material borderMat, bool destroyImmediate)
         {
+            if (steelMat == null) steelMat = plateMat;
+
+            var existing = parent.Find("Probe_Legend_Placard");
+            if (existing != null)
+            {
+                if (destroyImmediate) UnityEngine.Object.DestroyImmediate(existing.gameObject);
+                else UnityEngine.Object.Destroy(existing.gameObject);
+            }
+
+            // World-upright root seated cleanly on Island_Top_Plate (top surface at localY = 0.93)
             var root = new GameObject("Probe_Legend_Placard");
             root.transform.SetParent(parent, false);
-            root.transform.localPosition = localPos;
-            root.transform.localRotation = localRot;
+            root.transform.localPosition = new Vector3(localPos.x, 0.93f, localPos.z);
+            root.transform.localRotation = Quaternion.Euler(0f, localRot.eulerAngles.y, 0f);
 
-            // Stand stem connecting cleanly to Island_Top_Plate
-            CreateBox(root.transform, "Plate", Vector3.zero, new Vector3(0.56f, 0.34f, 0.02f), plateMat, true, destroyImmediate);
-            CreateBox(root.transform, "Border_Top", new Vector3(0f, 0.175f, 0f), new Vector3(0.58f, 0.015f, 0.026f), borderMat, false, destroyImmediate);
-            CreateBox(root.transform, "Border_Bot", new Vector3(0f, -0.175f, 0f), new Vector3(0.58f, 0.015f, 0.026f), borderMat, false, destroyImmediate);
+            // 1. Bolted industrial mounting base & twin support struts anchored to the green PCB workbench
+            CreateBox(root.transform, "Stand_Base", new Vector3(0f, 0.012f, 0.02f), new Vector3(0.46f, 0.024f, 0.22f), steelMat, true, destroyImmediate);
+            CreateBox(root.transform, "Stand_Base_Trim", new Vector3(0f, 0.025f, -0.088f), new Vector3(0.44f, 0.008f, 0.014f), borderMat, false, destroyImmediate);
+            CreateBox(root.transform, "Stand_Leg_L", new Vector3(-0.16f, 0.105f, 0.045f), new Vector3(0.042f, 0.175f, 0.048f), steelMat, false, destroyImmediate);
+            CreateBox(root.transform, "Stand_Leg_R", new Vector3(0.16f, 0.105f, 0.045f), new Vector3(0.042f, 0.175f, 0.048f), steelMat, false, destroyImmediate);
+            CreateBox(root.transform, "Stand_Crossbar", new Vector3(0f, 0.085f, 0.045f), new Vector3(0.32f, 0.028f, 0.032f), plateMat, false, destroyImmediate);
+            // Tiny copper grounding busbar from base into PCB
+            CreateBox(root.transform, "Ground_Bus_Stub", new Vector3(-0.245f, 0.010f, 0.02f), new Vector3(0.045f, 0.014f, 0.030f), borderMat, false, destroyImmediate);
 
+            // 4 brass mounting bolts on baseplate
+            float[] bxOff = { -0.195f, 0.195f, -0.195f, 0.195f };
+            float[] bzOff = { -0.055f, -0.055f, 0.095f, 0.095f };
+            for (int i = 0; i < 4; i++)
+            {
+                CreateCyl(root.transform, $"Base_Bolt_{i}", new Vector3(bxOff[i], 0.027f, bzOff[i]), new Vector3(0.024f, 0.008f, 0.024f), borderMat, false, destroyImmediate);
+            }
+
+            // 2. Angled industrial console head
+            var head = new GameObject("Console_Head");
+            head.transform.SetParent(root.transform, false);
+            head.transform.localPosition = new Vector3(0f, localPos.y - 0.93f, 0f);
+            head.transform.localRotation = Quaternion.Euler(localRot.eulerAngles.x, 0f, 0f);
+
+            // Thick metallic rear housing + heatsink fins on back
+            CreateBox(head.transform, "Housing_Back", new Vector3(0f, 0f, 0.022f), new Vector3(0.60f, 0.39f, 0.044f), steelMat, true, destroyImmediate);
+            for (int i = 0; i < 4; i++)
+            {
+                float fy = -0.11f + i * 0.073f;
+                CreateBox(head.transform, $"Rear_Fin_{i}", new Vector3(0f, fy, 0.049f), new Vector3(0.46f, 0.016f, 0.016f), plateMat, false, destroyImmediate);
+            }
+
+            // Recessed matte screen surface
+            CreateBox(head.transform, "Plate", new Vector3(0f, 0f, -0.002f), new Vector3(0.54f, 0.33f, 0.010f), plateMat, false, destroyImmediate);
+
+            // 4-sided raised protective bezel + inner copper trim frame
+            CreateBox(head.transform, "Bezel_Top", new Vector3(0f, 0.180f, -0.007f), new Vector3(0.60f, 0.032f, 0.026f), steelMat, false, destroyImmediate);
+            CreateBox(head.transform, "Bezel_Bot", new Vector3(0f, -0.180f, -0.007f), new Vector3(0.60f, 0.032f, 0.026f), steelMat, false, destroyImmediate);
+            CreateBox(head.transform, "Bezel_Left", new Vector3(-0.284f, 0f, -0.007f), new Vector3(0.032f, 0.332f, 0.026f), steelMat, false, destroyImmediate);
+            CreateBox(head.transform, "Bezel_Right", new Vector3(0.284f, 0f, -0.007f), new Vector3(0.032f, 0.332f, 0.026f), steelMat, false, destroyImmediate);
+
+            CreateBox(head.transform, "Border_Top", new Vector3(0f, 0.164f, -0.012f), new Vector3(0.548f, 0.008f, 0.014f), borderMat, false, destroyImmediate);
+            CreateBox(head.transform, "Border_Bot", new Vector3(0f, -0.164f, -0.012f), new Vector3(0.548f, 0.008f, 0.014f), borderMat, false, destroyImmediate);
+            CreateBox(head.transform, "Border_Left", new Vector3(-0.270f, 0f, -0.012f), new Vector3(0.008f, 0.334f, 0.014f), borderMat, false, destroyImmediate);
+            CreateBox(head.transform, "Border_Right", new Vector3(0.270f, 0f, -0.012f), new Vector3(0.008f, 0.334f, 0.014f), borderMat, false, destroyImmediate);
+
+            // 4 corner copper bolts on the front bezel
+            float[] cxOff = { -0.282f, 0.282f, -0.282f, 0.282f };
+            float[] cyOff = { 0.178f, 0.178f, -0.178f, -0.178f };
+            for (int i = 0; i < 4; i++)
+            {
+                var bolt = CreateCyl(head.transform, $"Corner_Bolt_{i}", new Vector3(cxOff[i], cyOff[i], -0.020f), new Vector3(0.018f, 0.006f, 0.018f), borderMat, false, destroyImmediate);
+                bolt.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            }
+
+            // Tiny backlit power indicator jewel in top-right bezel
+            var ledMat = MakeMat("Mat_Legend_Led", new Color(0.18f, 0.96f, 0.72f), 0.1f, 0.85f, new Color(0.14f, 0.95f, 0.72f) * 1.8f);
+            var led = CreateCyl(head.transform, "Power_LED", new Vector3(0.242f, 0.180f, -0.021f), new Vector3(0.016f, 0.006f, 0.016f), ledMat, false, destroyImmediate);
+            led.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            // 3. Diegetic Backlit Schematic Screen UI (532x320 inside the recessed frame)
             var canvasGo = new GameObject("Legend_Canvas");
-            canvasGo.transform.SetParent(root.transform, false);
-            canvasGo.transform.localPosition = new Vector3(0f, 0f, -0.014f);
+            canvasGo.transform.SetParent(head.transform, false);
+            canvasGo.transform.localPosition = new Vector3(0f, 0f, -0.010f);
             canvasGo.transform.localRotation = Quaternion.identity;
-            canvasGo.transform.localScale = Vector3.one * 0.0011f;
+            canvasGo.transform.localScale = Vector3.one * 0.0010f;
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
-            canvasGo.GetComponent<RectTransform>().sizeDelta = new Vector2(480f, 290f);
+            canvasGo.GetComponent<RectTransform>().sizeDelta = new Vector2(532f, 320f);
 
-            string legend =
-                "ПРОЗВОН\n" +
-                "-1V/-2V/-3V  Резистор (Зел/Жёлт/Красн)\n" +
-                "-1R/-2R/-3R  Конд-р (Бирюз/Син/Фиол)\n" +
-                "5A/10A/16A   Предохранитель\n" +
-                "R: Бирюза=0 Жёлт=1 Оранж=2 Красн=3";
+            // Dark teal-slate OLED backing + subtle schematic border & dividers
+            CreateUiRect(canvasGo.transform, "Screen_BG", Vector2.zero, new Vector2(532f, 320f), new Color(0.045f, 0.085f, 0.115f, 0.98f));
+            CreateUiRect(canvasGo.transform, "Header_BG", new Vector2(0f, 132f), new Vector2(520f, 44f), new Color(0.085f, 0.165f, 0.225f, 0.96f));
+            CreateUiRect(canvasGo.transform, "Header_Line", new Vector2(0f, 108f), new Vector2(520f, 3f), new Color(0.88f, 0.56f, 0.20f, 0.90f));
+            CreateUiRect(canvasGo.transform, "Div_1", new Vector2(0f, 42f), new Vector2(504f, 2f), new Color(0.16f, 0.30f, 0.38f, 0.65f));
+            CreateUiRect(canvasGo.transform, "Div_2", new Vector2(0f, -24f), new Vector2(504f, 2f), new Color(0.16f, 0.30f, 0.38f, 0.65f));
+            CreateUiRect(canvasGo.transform, "Div_3", new Vector2(0f, -90f), new Vector2(504f, 2f), new Color(0.16f, 0.30f, 0.38f, 0.65f));
 
-            var txt = CreateUiText(canvasGo.transform, "Legend_Text", 22, new Color(0.88f, 0.96f, 1.0f), Vector2.zero, new Vector2(465f, 275f), legend);
-            txt.alignment = TextAnchor.MiddleLeft;
-            txt.lineSpacing = 1.25f;
+            // Header title + DC badge
+            var hdr = CreateUiText(canvasGo.transform, "Header_Title", 22, new Color(1.00f, 0.82f, 0.34f), new Vector2(-58f, 132f), new Vector2(380f, 36f), "⚡ ПРОЗВОН ДЕТАЛЕЙ БП");
+            hdr.alignment = TextAnchor.MiddleLeft;
+            CreateUiRect(canvasGo.transform, "Badge_BG", new Vector2(204f, 132f), new Vector2(88f, 28f), new Color(0.10f, 0.30f, 0.38f, 0.95f));
+            var bdg = CreateUiText(canvasGo.transform, "Badge_Txt", 16, new Color(0.32f, 0.94f, 1.00f), new Vector2(204f, 132f), new Vector2(84f, 26f), "DC 5V");
+            bdg.alignment = TextAnchor.MiddleCenter;
+
+            // Row 1: Resistor symbol (neutral steel body — does NOT spoil color-to-value mapping, player must finger-probe!)
+            float y1 = 75f;
+            Color copperCap = new Color(0.84f, 0.54f, 0.22f, 1f);
+            Color neutralBody = new Color(0.16f, 0.24f, 0.30f, 0.96f);
+            Color accentHint = new Color(0.76f, 0.89f, 0.96f, 1f);
+
+            CreateUiRect(canvasGo.transform, "Res_CapL", new Vector2(-232f, y1), new Vector2(10f, 32f), copperCap);
+            CreateUiRect(canvasGo.transform, "Res_CapR", new Vector2(-118f, y1), new Vector2(10f, 32f), copperCap);
+            CreateUiRect(canvasGo.transform, "Res_Body", new Vector2(-175f, y1), new Vector2(106f, 32f), neutralBody);
+            var rt = CreateUiText(canvasGo.transform, "Res_Code", 19, new Color(1.00f, 0.82f, 0.34f), new Vector2(-175f, y1), new Vector2(102f, 30f), "−1V..−3V");
+            rt.alignment = TextAnchor.MiddleCenter;
+            var rDesc = CreateUiText(canvasGo.transform, "Res_Desc", 19, accentHint, new Vector2(74f, y1), new Vector2(354f, 34f), "РЕЗИСТОР  •  снижает V");
+            rDesc.alignment = TextAnchor.MiddleLeft;
+
+            // Row 2: Capacitor symbol (neutral body + dual top pins — player probes to discover -1R/-2R/-3R)
+            float y2 = 9f;
+            CreateUiRect(canvasGo.transform, "Cap_PinL", new Vector2(-196f, y2 + 19f), new Vector2(10f, 7f), copperCap);
+            CreateUiRect(canvasGo.transform, "Cap_PinR", new Vector2(-154f, y2 + 19f), new Vector2(10f, 7f), copperCap);
+            CreateUiRect(canvasGo.transform, "Cap_Body", new Vector2(-175f, y2 - 1f), new Vector2(114f, 32f), neutralBody);
+            var ct = CreateUiText(canvasGo.transform, "Cap_Code", 19, new Color(0.32f, 0.92f, 1.00f), new Vector2(-175f, y2 - 1f), new Vector2(110f, 30f), "−1R..−3R");
+            ct.alignment = TextAnchor.MiddleCenter;
+            var cDesc = CreateUiText(canvasGo.transform, "Cap_Desc", 19, accentHint, new Vector2(74f, y2 - 1f), new Vector2(354f, 34f), "КОНД-Р  •  гасит пульсации R");
+            cDesc.alignment = TextAnchor.MiddleLeft;
+
+            // Row 3: Fuse symbol (explains multimeter readings: amps OK vs OL blown)
+            float y3 = -57f;
+            Color glassCol = new Color(0.22f, 0.38f, 0.48f, 0.92f);
+            Color glareCol = new Color(0.82f, 0.95f, 1.00f, 0.34f);
+            Color shadeCol = new Color(0.06f, 0.12f, 0.18f, 0.45f);
+            CreateUiRect(canvasGo.transform, "Fuse_Glass", new Vector2(-175f, y3), new Vector2(104f, 30f), glassCol);
+            CreateUiRect(canvasGo.transform, "Fuse_Glare", new Vector2(-175f, y3 + 10f), new Vector2(96f, 4f), glareCol);
+            CreateUiRect(canvasGo.transform, "Fuse_Shade", new Vector2(-175f, y3 - 10f), new Vector2(96f, 4f), shadeCol);
+            CreateUiRect(canvasGo.transform, "Fuse_CapL", new Vector2(-232f, y3), new Vector2(12f, 32f), copperCap);
+            CreateUiRect(canvasGo.transform, "Fuse_CapR", new Vector2(-118f, y3), new Vector2(12f, 32f), copperCap);
+            var ft = CreateUiText(canvasGo.transform, "Fuse_Code", 17, Color.white, new Vector2(-175f, y3), new Vector2(100f, 28f), "5/10/16A");
+            ft.alignment = TextAnchor.MiddleCenter;
+            var fDesc = CreateUiText(canvasGo.transform, "Fuse_Desc", 19, accentHint, new Vector2(74f, y3), new Vector2(354f, 34f), "ПРЕД-ЛЬ  •  OL ✕ = сгорел");
+            fDesc.alignment = TextAnchor.MiddleLeft;
+
+            // Row 4: Ripple scale R (0=Teal, 1=Yellow, 2=Orange, 3=Red) matching VRPsuStabilizerPuzzle.Ripple0..3Color
+            float y4 = -124f;
+            var rpLbl = CreateUiText(canvasGo.transform, "Lbl_Ripple", 18, new Color(0.68f, 0.84f, 0.94f), new Vector2(-176f, y4), new Vector2(150f, 34f), "ПУЛЬСАЦИИ R:");
+            rpLbl.alignment = TextAnchor.MiddleLeft;
+            Color[] ripCols =
+            {
+                new Color(0.14f, 0.94f, 0.72f, 1f),
+                new Color(1.00f, 0.94f, 0.16f, 1f),
+                new Color(1.00f, 0.42f, 0.04f, 1f),
+                new Color(0.98f, 0.14f, 0.14f, 1f)
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                float cx = -50f + i * 84f;
+                CreateUiRect(canvasGo.transform, $"Rip_Frame_{i}", new Vector2(cx, y4), new Vector2(64f, 34f), new Color(0.10f, 0.17f, 0.22f, 0.95f));
+                CreateUiRect(canvasGo.transform, $"Rip_Led_{i}", new Vector2(cx - 14f, y4), new Vector2(20f, 20f), ripCols[i]);
+                var rpt = CreateUiText(canvasGo.transform, $"Rip_Num_{i}", 20, Color.white, new Vector2(cx + 14f, y4), new Vector2(28f, 30f), i.ToString());
+                rpt.alignment = TextAnchor.MiddleCenter;
+            }
+        }
+
+        private static Image CreateUiRect(Transform parent, string name, Vector2 anchoredPos, Vector2 size, Color color)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+            var img = go.AddComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
         }
 
         private static void CreateBadgeWorld(Transform parent, string name, string text, Vector3 localPos, Quaternion localRot, int fontSize, Color col)

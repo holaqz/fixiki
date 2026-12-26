@@ -120,6 +120,7 @@ namespace MicroRepair.VR
             _allBots.Clear();
         }
 
+        private static readonly float[] ProbeAngleSigns = { 45f, -45f, 90f, -90f, 135f, -135f };
         private readonly Collider[] _bodyOverlapBuf = new Collider[16];
         private readonly RaycastHit[] _castHitBuf = new RaycastHit[16];
         private float _nextGrabberScanTime;
@@ -133,6 +134,7 @@ namespace MicroRepair.VR
         private float _avoidSignUntil = -10f;
         private Vector3 _smoothedFacingDir;
         private Vector3 _currentPatrolGoal;
+        private float _bestWpDist = float.MaxValue;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -242,7 +244,17 @@ namespace MicroRepair.VR
             // Keep idle when player is big or system already booted
             if (_mgr != null && (_mgr.CurrentScaleMode != PlayerScaleMode.SmallFixik || _mgr.IsSystemRunning))
             {
-                if (_carriedItem != null) DropCarriedItemSafely(Vector3.zero);
+                if (_carriedItem != null)
+                {
+                    DropCarriedItemSafely(Vector3.zero);
+                    if (_state == SaboteurBotState.CarryingToDrop)
+                    {
+                        _state = SaboteurBotState.Cooldown;
+                        _stateTimer = 8f;
+                        SetVisorColor(new Color(0.95f, 0.18f, 0.14f), 1.2f);
+                        ChooseNextPatrolPoint();
+                    }
+                }
                 return;
             }
 
@@ -812,6 +824,7 @@ namespace MicroRepair.VR
                 _path.Add(goal);
                 _pathIdx = 0;
                 _stuckTimer = 0f;
+                _bestWpDist = float.MaxValue;
                 _lastProgressPos = transform.position;
                 return true;
             }
@@ -822,6 +835,7 @@ namespace MicroRepair.VR
             }
             _pathIdx = 0;
             _stuckTimer = 0f;
+            _bestWpDist = float.MaxValue;
             _lastProgressPos = transform.position;
             return _path.Count > 0;
         }
@@ -841,6 +855,8 @@ namespace MicroRepair.VR
             if (flatDist <= 0.65f)
             {
                 _pathIdx++;
+                _bestWpDist = float.MaxValue;
+                _stuckTimer = 0f;
                 if (_pathIdx >= _path.Count) return FollowResult.Arrived;
                 target = _path[_pathIdx];
                 flatDiff = new Vector3(target.x - curPos.x, 0f, target.z - curPos.z);
@@ -865,7 +881,9 @@ namespace MicroRepair.VR
             int mask = _graph != null ? _graph.WalkableMask : Physics.DefaultRaycastLayers;
 
             // Dual-height wall collision + slide + hysteresis-stabilized angular escape probe
-            if (IsBlockedHorizontal(curPos, moveDir, step + 0.14f, mask, out RaycastHit wallHit))
+            bool blockedInitial = IsBlockedHorizontal(curPos, moveDir, step + 0.14f, mask, out RaycastHit wallHit);
+            bool steered = false;
+            if (blockedInitial)
             {
                 Vector3 slide = Vector3.ProjectOnPlane(moveDir, wallHit.normal);
                 slide.y = 0f;
@@ -878,6 +896,7 @@ namespace MicroRepair.VR
                         moveDir = slideDir;
                         step *= 0.78f;
                         foundAlt = true;
+                        steered = true;
                     }
                 }
 
@@ -885,19 +904,20 @@ namespace MicroRepair.VR
                 {
                     // Prefer the previously chosen avoidance side for 0.65s to prevent left/right jitter
                     float s = Time.time < _avoidSignUntil ? _avoidSign : 1f;
-                    float[] probeAngles = { 45f * s, -45f * s, 90f * s, -90f * s, 135f * s, -135f * s };
-                    for (int a = 0; a < probeAngles.Length; a++)
+                    for (int a = 0; a < ProbeAngleSigns.Length; a++)
                     {
-                        Vector3 altDir = Quaternion.Euler(0f, probeAngles[a], 0f) * moveDir;
+                        float angle = ProbeAngleSigns[a] * s;
+                        Vector3 altDir = Quaternion.Euler(0f, angle, 0f) * moveDir;
                         if (IsBlockedHorizontal(curPos, altDir, step + 0.18f, mask, out _)) continue;
                         Vector3 testNext = curPos + altDir * Mathf.Max(step, 0.22f);
                         if (_graph == null || _graph.TrySampleGround(testNext + Vector3.up * 0.65f, 1.8f, mask, transform, out _, curPos.y, 0.55f))
                         {
                             moveDir = altDir;
                             step *= 0.75f;
-                            _avoidSign = probeAngles[a] >= 0f ? 1f : -1f;
+                            _avoidSign = angle >= 0f ? 1f : -1f;
                             _avoidSignUntil = Time.time + 0.65f;
                             foundAlt = true;
+                            steered = true;
                             break;
                         }
                     }
@@ -910,15 +930,16 @@ namespace MicroRepair.VR
 
             // Strict ground check: never walk off into thin air or climb tall props in 1 frame
             bool hasGround = false;
-            if (_graph != null && _graph.TrySampleGround(nextPos + Vector3.up * 0.65f, 1.8f, mask, transform, out Vector3 groundPt, curPos.y, 0.55f))
+            if (step > 0.001f && _graph != null && _graph.TrySampleGround(nextPos + Vector3.up * 0.65f, 1.8f, mask, transform, out Vector3 groundPt, curPos.y, 0.55f))
             {
                 nextPos.y = groundPt.y;
                 hasGround = true;
             }
 
+            bool wasOverlapping = step > 0.001f && IsBodyOverlappingObstacle(curPos, mask);
             bool pathClear = step > 0.001f
-                && !IsBlockedHorizontal(curPos, moveDir, step + 0.14f, mask, out _)
-                && !IsBodyOverlappingObstacle(nextPos, mask);
+                && (!blockedInitial || steered)
+                && (wasOverlapping || !IsBodyOverlappingObstacle(nextPos, mask));
 
             bool actuallyMoved = false;
             if (hasGround && pathClear)
@@ -940,18 +961,22 @@ namespace MicroRepair.VR
                 }
             }
 
-            // Stuck watchdog (abort cleanly — never blind-teleport into floor geometry)
-            if (Vector3.Distance(transform.position, _lastProgressPos) > 0.25f)
+            // Stuck watchdog: require real progress toward the current waypoint (prevents endless left/right wall oscillation)
+            Vector3 afterPos = transform.position;
+            float newFlatDist = new Vector2(target.x - afterPos.x, target.z - afterPos.z).magnitude;
+            if (newFlatDist < _bestWpDist - 0.22f)
             {
-                _lastProgressPos = transform.position;
+                _bestWpDist = newFlatDist;
+                _lastProgressPos = afterPos;
                 _stuckTimer = 0f;
             }
             else
             {
                 _stuckTimer += Time.deltaTime;
-                if (_stuckTimer >= 1.6f)
+                if (_stuckTimer >= 2.0f)
                 {
                     _stuckTimer = 0f;
+                    _bestWpDist = float.MaxValue;
                     return FollowResult.StuckAborted;
                 }
             }
@@ -1014,13 +1039,14 @@ namespace MicroRepair.VR
 
         private bool IsBlockedHorizontal(Vector3 basePos, Vector3 dir, float dist, int mask, out RaycastHit blockingHit)
         {
-            // NonAlloc dual-height SphereCast ignores self, other bots, grabbables, and player without being blinded by them
-            if (SphereCastBlocking(basePos + Vector3.up * 0.20f, 0.22f, dir, dist, mask, out RaycastHit hitLow))
+            // Keep lowest sphere bottom strictly above floor (0.30 - 0.20 = +0.10m) so flat/combined floor meshes
+            // never cause zero-distance initial overlaps (where PhysX returns horizontal normal = -dir).
+            if (SphereCastBlocking(basePos + Vector3.up * 0.30f, 0.20f, dir, dist, mask, out RaycastHit hitLow))
             {
                 blockingHit = hitLow;
                 return true;
             }
-            if (SphereCastBlocking(basePos + Vector3.up * 0.40f, 0.26f, dir, dist, mask, out RaycastHit hitHigh))
+            if (SphereCastBlocking(basePos + Vector3.up * 0.46f, 0.22f, dir, dist, mask, out RaycastHit hitHigh))
             {
                 blockingHit = hitHigh;
                 return true;
@@ -1056,9 +1082,10 @@ namespace MicroRepair.VR
 
         private bool IsBodyOverlappingObstacle(Vector3 basePos, int mask)
         {
-            Vector3 p0 = basePos + Vector3.up * 0.22f;
-            Vector3 p1 = basePos + Vector3.up * 0.46f;
-            int count = Physics.OverlapCapsuleNonAlloc(p0, p1, 0.25f, _bodyOverlapBuf, mask, QueryTriggerInteraction.Ignore);
+            // Capsule spans y = +0.12m .. +0.68m (strictly above floor/PCB surface, matching actual robot chassis)
+            Vector3 p0 = basePos + Vector3.up * 0.32f;
+            Vector3 p1 = basePos + Vector3.up * 0.48f;
+            int count = Physics.OverlapCapsuleNonAlloc(p0, p1, 0.20f, _bodyOverlapBuf, mask, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < count; i++)
             {
                 Collider col = _bodyOverlapBuf[i];
@@ -1066,8 +1093,8 @@ namespace MicroRepair.VR
                 Transform tr = col.transform;
                 if (tr == transform || tr.IsChildOf(transform)) continue;
                 if (VRSaboteurWaypointGraph.IsIgnoredWalkCollider(tr)) continue;
-                // Ignore flat floor surfaces directly beneath feet
-                if (col.bounds.max.y <= basePos.y + 0.07f) continue;
+                // Ignore low floor plates / PSU floor trims directly beneath feet
+                if (col.bounds.max.y <= basePos.y + 0.11f) continue;
                 return true;
             }
             return false;

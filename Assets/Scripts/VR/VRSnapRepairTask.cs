@@ -46,6 +46,17 @@ namespace MicroRepair.VR
             {
                 snapZone.OnSnapEvent.AddListener(HandleSnapped);
             }
+            BindGameManager();
+        }
+
+        private void BindGameManager()
+        {
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+            if (_mgr != null)
+            {
+                _mgr.OnStateChanged -= RefreshPowerAndGhostState;
+                _mgr.OnStateChanged += RefreshPowerAndGhostState;
+            }
         }
 
         private void OnDisable()
@@ -62,12 +73,7 @@ namespace MicroRepair.VR
 
         private void Start()
         {
-            _mgr = PCRepairGameManager.Instance;
-            if (_mgr != null)
-            {
-                _mgr.OnStateChanged -= RefreshPowerAndGhostState;
-                _mgr.OnStateChanged += RefreshPowerAndGhostState;
-            }
+            BindGameManager();
 
             if (ghostHologram != null)
             {

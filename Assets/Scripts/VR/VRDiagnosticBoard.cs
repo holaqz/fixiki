@@ -178,12 +178,18 @@ namespace MicroRepair.VR
                 string footer;
                 if (_mgr.IsSystemRunning)
                 {
-                    _mgr.CalculateOrderScore(out int score, out string rank, out int sc, out int st);
-                    footer = $"<color=#ffd166>Оценка: {rank} ({score}) | Транзисторы: {sc}/{st}</color>";
+                    _mgr.CalculateOrderScore(out int score, out string rank, out int sc, out int st, out int bd, out int bs);
+                    footer = bs > 0
+                        ? $"<color=#ffd166>Оценка: {rank} ({score}) | Вредители: {bd}/{bs} | Транзисторы: {sc}/{st}</color>"
+                        : $"<color=#ffd166>Оценка: {rank} ({score}) | Транзисторы: {sc}/{st}</color>";
                 }
                 else
                 {
-                    footer = $"<color=#9ecae1>Транзисторы: {coinsNow}/{coinsTotal}</color>";
+                    int bd = _mgr.BotsDisposedCount;
+                    int bs = _mgr.BotsSpawnedCount;
+                    footer = bs > 0
+                        ? $"<color=#9ecae1>Вредители: {bd}/{bs} | Транзисторы: {coinsNow}/{coinsTotal}</color>"
+                        : $"<color=#9ecae1>Транзисторы: {coinsNow}/{coinsTotal}</color>";
                 }
 
                 var lines = new List<string>(12);

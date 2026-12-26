@@ -14,6 +14,13 @@ namespace MicroRepair.VR
     public class PCRepairGameManager : MonoBehaviour
     {
         private static PCRepairGameManager _instance;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticInstance()
+        {
+            _instance = null;
+        }
+
         public static bool HasInstance => _instance != null;
         public static PCRepairGameManager Instance
         {
@@ -55,15 +62,27 @@ namespace MicroRepair.VR
         [SerializeField] private bool isPowerCut = false;
         [SerializeField] private bool isSystemRunning = false;
 
+        public const int ElectricShockPenalty = 5;
+        public const int CapacitorExplosionPenalty = 25;
+        public const int SaboteurDisposeBonus = 5;
+
         private float _lastShockTime = -10f;
+        private int _electricShockCount;
+        private int _capacitorExplosionCount;
         private ParticleSystem _shockSparks;
+        private Material _shockSparkMat;
         private Light _shockLight;
         private CanvasGroup _shockFlashGroup;
         private Coroutine _shockVisualRoutine;
         private VRTransistorCoinManager _coinManager;
+        private VRSaboteurDirector _saboteurDirector;
 
         public bool IsPowerCut => isPowerCut;
         public bool IsSystemRunning => isSystemRunning;
+        public int ElectricShockCount => _electricShockCount;
+        public int CapacitorExplosionCount => _capacitorExplosionCount;
+        public int BotsDisposedCount => ResolveSaboteurDirector() != null ? _saboteurDirector.DisposedCount : 0;
+        public int BotsSpawnedCount => ResolveSaboteurDirector() != null ? _saboteurDirector.SpawnedCount : 0;
         public string LastFeedbackMessage { get; private set; } = "БП: ВКЛ";
 
         public bool IsCapacitorRepaired => targetCapacitor == null || targetCapacitor.State == CapacitorState.Repaired;
@@ -165,6 +184,11 @@ namespace MicroRepair.VR
             if (targetCapacitor != null)
             {
                 targetCapacitor.OnStateChanged -= OnCapacitorStateChanged;
+            }
+            if (_shockSparkMat != null)
+            {
+                Destroy(_shockSparkMat);
+                _shockSparkMat = null;
             }
         }
 
@@ -332,6 +356,12 @@ namespace MicroRepair.VR
             }
             _lastShockTime = Time.time;
 
+            if (!isSystemRunning)
+            {
+                _electricShockCount++;
+                OnStateChanged?.Invoke();
+            }
+
             if (hand == ControllerHand.None)
             {
                 VRHaptics.PulseBoth(0.95f, 0.9f, 0.35f);
@@ -447,9 +477,9 @@ namespace MicroRepair.VR
                     Shader sparkShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Sprites/Default");
                     if (sparkShader != null)
                     {
-                        var mat = new Material(sparkShader);
-                        mat.color = new Color(0.55f, 0.92f, 1.0f);
-                        psRenderer.sharedMaterial = mat;
+                        _shockSparkMat = new Material(sparkShader);
+                        _shockSparkMat.color = new Color(0.55f, 0.92f, 1.0f);
+                        psRenderer.sharedMaterial = _shockSparkMat;
                     }
                 }
 
@@ -488,7 +518,31 @@ namespace MicroRepair.VR
             }
         }
 
+        private VRSaboteurDirector ResolveSaboteurDirector()
+        {
+            if (_saboteurDirector == null)
+            {
+                _saboteurDirector = GetComponent<VRSaboteurDirector>();
+                if (_saboteurDirector == null)
+                {
+                    _saboteurDirector = FindFirstObjectByType<VRSaboteurDirector>();
+                }
+            }
+            return _saboteurDirector;
+        }
+
         public void CalculateOrderScore(out int score, out string rank, out int coinsCollected, out int coinsTotal)
+        {
+            CalculateOrderScore(out score, out rank, out coinsCollected, out coinsTotal, out _, out _);
+        }
+
+        public void CalculateOrderScore(
+            out int score,
+            out string rank,
+            out int coinsCollected,
+            out int coinsTotal,
+            out int botsDisposed,
+            out int botsSpawned)
         {
             score = 100;
             if (!IsCobwebCleared) score -= 10;
@@ -496,13 +550,22 @@ namespace MicroRepair.VR
             if (!IsUpperHeatsinkCleaned) score -= 10;
             if (!IsRamSeated) score -= 15;
 
+            score -= _electricShockCount * ElectricShockPenalty;
+            score -= _capacitorExplosionCount * CapacitorExplosionPenalty;
+
             if (_coinManager == null)
             {
                 _coinManager = FindFirstObjectByType<VRTransistorCoinManager>();
             }
             coinsCollected = _coinManager != null ? _coinManager.CollectedCount : 0;
             coinsTotal = _coinManager != null ? _coinManager.TotalCount : 0;
-            score += coinsCollected * 5;
+
+            var director = ResolveSaboteurDirector();
+            botsDisposed = director != null ? director.DisposedCount : 0;
+            botsSpawned = director != null ? director.SpawnedCount : 0;
+
+            // Golden transistors are tracked separately; catching & disposing saboteur bots awards +5 each (max +15 -> 115)
+            score += botsDisposed * SaboteurDisposeBonus;
             score = Mathf.Clamp(score, 0, 115);
 
             if (score >= 105) rank = "S+";
@@ -552,9 +615,10 @@ namespace MicroRepair.VR
 
             if (targetCapacitor != null && targetCapacitor.State == CapacitorState.Repaired && targetCapacitor.IsPolarityReversed)
             {
+                _capacitorExplosionCount++;
                 targetCapacitor.ExplodeReversedPolarity();
                 VRHaptics.PulseBoth(1.0f, 0.95f, 0.35f);
-                message = "ХЛОПОК! Конденсатор впаян обратной полярностью (+ / −)!";
+                message = $"ХЛОПОК! Конденсатор впаян обратной полярностью (+ / −)! (−{CapacitorExplosionPenalty} очков)";
                 LastFeedbackMessage = message;
                 OnStateChanged?.Invoke();
                 return false;
@@ -566,7 +630,7 @@ namespace MicroRepair.VR
                 if (!IsCapacitorRepaired) remaining.Add("конденсатор");
                 if (!IsGpuPowerPlugged) remaining.Add("питание GPU");
                 if (!IsUpperAuxPlugged) remaining.Add("питание 2-го этажа");
-                if (!IsPsuCircuitStabilized) remaining.Add("цепь стабилизатора БП");
+                if (!IsPsuCircuitStabilized) remaining.Add("цепь питания БП");
                 if (!IsPsuFuseRepaired) remaining.Add("предохранитель БП");
                 if (!IsCableTaped)
                 {

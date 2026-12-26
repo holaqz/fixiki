@@ -303,7 +303,10 @@ namespace MicroRepair.VR
             }
             _disposedCount++;
 
-            PCRepairGameManager.Instance?.NotifyRepairProgress($"Отправлено в утиль: {tag.displayName} ✓");
+            string progressMsg = tag.category == DisposableCategory.SaboteurBot
+                ? $"Отправлено в утиль: {tag.displayName} (+{PCRepairGameManager.SaboteurDisposeBonus} очков) ✓"
+                : $"Отправлено в утиль: {tag.displayName} ✓";
+            PCRepairGameManager.Instance?.NotifyRepairProgress(progressMsg);
             return true;
         }
 
@@ -685,16 +688,20 @@ namespace MicroRepair.VR
             portalParticles.Emit(18);
         }
 
+        private float _nextCleanupSearchTime;
+
         private void EnsureCleanupManager()
         {
-            if (_cleanupManager == null)
+            if (_cleanupManager == null && Time.unscaledTime >= _nextCleanupSearchTime)
             {
+                _nextCleanupSearchTime = Time.unscaledTime + 2.0f;
                 _cleanupManager = FindFirstObjectByType<VRPostRepairCleanupManager>();
             }
         }
 
         private void RefreshGrabbersIfNeeded()
         {
+            if (_grabbers.Count >= 2) return;
             if (Time.unscaledTime < _nextGrabberSearchTime && _grabbers.Count > 0) return;
             _nextGrabberSearchTime = Time.unscaledTime + 2.0f;
 

@@ -35,6 +35,7 @@ namespace MicroRepair.VR
         private int _heatingPadIndex = -1;
         private float _heatProgress;
         private bool _loopActive;
+        private bool _permanentlyLocked;
         private int _waitReleasePad = -1;
         private float _sparkAccum;
 
@@ -58,8 +59,23 @@ namespace MicroRepair.VR
             StopHeating();
         }
 
+        public void LockPermanently()
+        {
+            _permanentlyLocked = true;
+            StopHeating();
+            RefreshBlobsAndRings();
+        }
+
+        public void UnlockForReset()
+        {
+            _permanentlyLocked = false;
+            StopHeating();
+            RefreshBlobsAndRings();
+        }
+
         private void Update()
         {
+            if (_permanentlyLocked) return;
             VRSolderingIron iron = GetSolderingIron();
             bool ironHeld = iron != null && iron.IsHeldByPlayer;
             int targetPad = ironHeld ? FindTargetPad(iron) : -1;

@@ -516,9 +516,12 @@ namespace MicroRepair.VR
             return tr != null && tr.parent != null && tr.parent.GetComponentInParent<SnapZone>() != null;
         }
 
+        private int _sceneRefreshAttempts;
+
         private void RefreshSceneRefs()
         {
-            _nextSceneRefreshTime = Time.unscaledTime + 1.5f;
+            _nextSceneRefreshTime = Time.unscaledTime + 2.5f;
+            _sceneRefreshAttempts++;
             if (_capStation == null) _capStation = FindFirstObjectByType<VRCapacitorRepairStation>(FindObjectsInactive.Include);
             if (_pomogator == null) _pomogator = FindFirstObjectByType<VRPomogator>(FindObjectsInactive.Include);
             if (_beaconFlag == null) _beaconFlag = FindFirstObjectByType<VRTeleportBeaconFlag>(FindObjectsInactive.Include);
@@ -533,9 +536,9 @@ namespace MicroRepair.VR
             {
                 _psuParts = FindObjectsByType<VRPsuComponentPart>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             }
-            _allSceneRefsCached = _capStation != null && _pomogator != null && _beaconFlag != null
+            _allSceneRefsCached = _sceneRefreshAttempts >= 2 || (_capStation != null && _pomogator != null && _beaconFlag != null
                 && _ramWinch != null && _supplyDropManager != null && _psuStabilizer != null
-                && _fuses != null && _fuses.Length > 0 && _psuParts != null && _psuParts.Length > 0;
+                && _fuses != null && _fuses.Length > 0 && _psuParts != null && _psuParts.Length > 0);
         }
 
         private void RefreshSceneRefsIfMissing()

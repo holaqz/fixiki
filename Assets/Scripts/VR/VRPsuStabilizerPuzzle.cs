@@ -413,13 +413,13 @@ namespace MicroRepair.VR
             SeedDef seed = Seeds[_activeSeedIndex];
             IsSolved = false;
 
-            if (slotCap1 != null) slotCap1.EjectPart(false);
-            if (slotResMain != null) slotResMain.EjectPart(false);
-            if (slotResA != null) slotResA.EjectPart(false);
-            if (slotCapB != null) slotCapB.EjectPart(false);
+            if (slotCap1 != null) { slotCap1.UnlockForReset(); slotCap1.EjectPart(false); }
+            if (slotResMain != null) { slotResMain.UnlockForReset(); slotResMain.EjectPart(false); }
+            if (slotResA != null) { slotResA.UnlockForReset(); slotResA.EjectPart(false); }
+            if (slotCapB != null) { slotCapB.UnlockForReset(); slotCapB.EjectPart(false); }
 
-            if (solder1 != null) solder1.ForceSetPadForTest(-1);
-            if (solder2 != null) solder2.ForceSetPadForTest(-1);
+            if (solder1 != null) { solder1.UnlockForReset(); solder1.ForceSetPadForTest(-1); }
+            if (solder2 != null) { solder2.UnlockForReset(); solder2.ForceSetPadForTest(-1); }
 
             CacheTrayHomes();
 
@@ -445,7 +445,7 @@ namespace MicroRepair.VR
 
             if (statusText != null)
             {
-                statusText.text = "Двухшинный Стабилизатор\nПрозвони детали и собери цепь";
+                statusText.text = "Цепь питания БП\nПрозвони детали и собери цепь";
             }
         }
 
@@ -871,10 +871,12 @@ namespace MicroRepair.VR
             if (IsSolved) return;
             IsSolved = true;
 
-            slotCap1?.LockPermanently();
-            slotResMain?.LockPermanently();
-            slotResA?.LockPermanently();
-            slotCapB?.LockPermanently();
+            if (slotCap1 != null) slotCap1.LockPermanently();
+            if (slotResMain != null) slotResMain.LockPermanently();
+            if (slotResA != null) slotResA.LockPermanently();
+            if (slotCapB != null) slotCapB.LockPermanently();
+            if (solder1 != null) solder1.LockPermanently();
+            if (solder2 != null) solder2.LockPermanently();
 
             if (chestBlockerCollider != null) chestBlockerCollider.enabled = false;
             if (targetElectroLockedPanel != null)

@@ -66,6 +66,7 @@ namespace MicroRepair.VR
         public bool CanStealUnsolderedCapacitor => IsPowerSafe && capacitor != null &&
             (capacitor.State == CapacitorState.NewPlaced || capacitor.State == CapacitorState.EmptySocket) &&
             newCapGrabbable != null &&
+            newCapGrabbable.enabled &&
             newCapGrabbable.gameObject.activeInHierarchy &&
             !newCapGrabbable.BeingHeld;
         private bool IsPowerSafe => _mgr == null || _mgr.IsPowerCut;
@@ -101,6 +102,17 @@ namespace MicroRepair.VR
             {
                 capacitor.OnStateChanged += HandleCapacitorStateChanged;
                 capacitor.OnContactProgressChanged += RefreshContactIndicators;
+            }
+            BindGameManager();
+        }
+
+        private void BindGameManager()
+        {
+            if (_mgr == null) _mgr = PCRepairGameManager.Instance;
+            if (_mgr != null)
+            {
+                _mgr.OnStateChanged -= HandleGameStateChanged;
+                _mgr.OnStateChanged += HandleGameStateChanged;
             }
         }
 
@@ -151,12 +163,7 @@ namespace MicroRepair.VR
                 newCapSnapZone.gameObject.SetActive(false);
             }
 
-            _mgr = PCRepairGameManager.Instance;
-            if (_mgr != null)
-            {
-                _mgr.OnStateChanged -= HandleGameStateChanged;
-                _mgr.OnStateChanged += HandleGameStateChanged;
-            }
+            BindGameManager();
 
             if (capacitor != null)
             {

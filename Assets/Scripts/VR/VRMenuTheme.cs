@@ -491,13 +491,13 @@ namespace MicroRepair.VR
 
             // Turn Mode
             var turnRefresh = CreateSegmentedRow(parent, "Turn_Row", "Поворот", y, contentWidth,
-                new[] { "Щелчками", "Плавный" },
+                new[] { "Стандартный", "Плавный" },
                 () => session.TurnMode == RotationMechanic.Snap ? 0 : 1,
                 idx => session.SetTurnMode(idx == 0 ? RotationMechanic.Snap : RotationMechanic.Smooth),
                 out _);
             y -= (rowH + gap);
 
-            // Snap Angle (dimmed & disabled when TurnMode == Smooth)
+            // Snap Angle (active when TurnMode == Snap, dimmed when Smooth)
             var snapRefresh = CreateSegmentedRow(parent, "Snap_Row", "Шаг поворота", y, contentWidth,
                 new[] { "30°", "45°", "60°" },
                 () => session.SnapAngle < 38f ? 0 : (session.SnapAngle > 52f ? 2 : 1),
@@ -505,12 +505,12 @@ namespace MicroRepair.VR
                 out Action<bool> setSnapInteractable);
             y -= (rowH + gap);
 
-            // Comfort HeadFade
-            var fadeRefresh = CreateSegmentedRow(parent, "Fade_Row", "Фейд в стенах", y, contentWidth,
-                new[] { "Вкл", "Выкл" },
-                () => session.ComfortHeadFade ? 0 : 1,
-                idx => session.SetComfortHeadFade(idx == 0),
-                out _);
+            // Smooth Turn Speed (active when TurnMode == Smooth, dimmed when Snap)
+            var smoothSpeedRefresh = CreateSegmentedRow(parent, "SmoothSpeed_Row", "Скорость поворота", y, contentWidth,
+                new[] { "45°/с", "80°/с", "120°/с" },
+                () => session.SmoothTurnSpeed < 62f ? 0 : (session.SmoothTurnSpeed > 100f ? 2 : 1),
+                idx => session.SetSmoothTurnSpeed(idx == 0 ? 45f : (idx == 2 ? 120f : 80f)),
+                out Action<bool> setSmoothSpeedInteractable);
             y -= (rowH + gap);
 
             // Start Location
@@ -533,7 +533,8 @@ namespace MicroRepair.VR
                 turnRefresh();
                 snapRefresh();
                 setSnapInteractable?.Invoke(session.TurnMode == RotationMechanic.Snap);
-                fadeRefresh();
+                smoothSpeedRefresh();
+                setSmoothSpeedInteractable?.Invoke(session.TurnMode == RotationMechanic.Smooth);
                 startRefresh();
             };
 
@@ -660,6 +661,15 @@ namespace MicroRepair.VR
                         onSelect?.Invoke(idx);
                         refresh?.Invoke();
                     }, PanelBorder);
+                var optTxt = btn.GetComponentInChildren<Text>();
+                if (optTxt != null)
+                {
+                    optTxt.resizeTextForBestFit = true;
+                    optTxt.resizeTextMinSize = 13;
+                    optTxt.resizeTextMaxSize = 18;
+                    optTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    optTxt.verticalOverflow = VerticalWrapMode.Truncate;
+                }
                 buttons[i] = btn;
                 feedbacks[i] = btn.GetComponent<VRUIButtonFeedback>();
             }
